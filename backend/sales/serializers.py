@@ -1808,19 +1808,20 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
         }
 
     def get_commission_amount(self, obj):
+        """Total commission on the invoices covered by this voucher (context only)."""
         return str(self._get_financials(obj)["commission_amount"])
 
     def get_commission_paid_amount(self, obj):
-        financials = self._get_financials(obj)
-        return str(quantize_money(financials["paid_amount"] + obj.payment))
+        """How much of this voucher has been settled from bank/cash."""
+        if obj.payment_account_id:
+            return str(quantize_money(obj.payment))
+        return str(Decimal("0.00"))
 
     def get_commission_pending_amount(self, obj):
-        financials = self._get_financials(obj)
-        pending_after_payment = max(
-            quantize_money(financials["pending_amount"] - obj.payment),
-            Decimal("0.00"),
-        )
-        return str(pending_after_payment)
+        """Voucher balance still to pay: voucher amount minus settled amount."""
+        if obj.payment_account_id:
+            return str(Decimal("0.00"))
+        return str(quantize_money(obj.payment or Decimal("0.00")))
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

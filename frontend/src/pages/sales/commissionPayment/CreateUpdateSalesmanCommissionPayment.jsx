@@ -83,14 +83,12 @@ const CreateUpdateSalesmanCommissionPayment = () => {
   const summary = useMemo(() => {
     if (isMultiInvoiceVoucher && loadedVoucher) {
       const voucherAmount = toNumber(loadedVoucher.payment);
-      const pendingAfter = toNumber(loadedVoucher.commissionPendingAmount);
-      const alreadyCleared = toNumber(loadedVoucher.commissionPaidAmount);
-      // Total commission on these invoices ≈ already cleared (incl. this voucher) + leftover
-      const commissionTotal = alreadyCleared + pendingAfter;
+      const paidOnVoucher = toNumber(loadedVoucher.commissionPaidAmount);
+      const pendingOnVoucher = toNumber(loadedVoucher.commissionPendingAmount);
       return {
-        commission: commissionTotal,
-        alreadyCleared,
-        pending: pendingAfter,
+        commission: voucherAmount,
+        alreadyCleared: paidOnVoucher,
+        pending: pendingOnVoucher,
         voucherAmount,
         mode: "voucher",
       };
@@ -549,9 +547,7 @@ const CreateUpdateSalesmanCommissionPayment = () => {
           <div className="grid gap-3 grid-cols-1 md:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-4 py-4">
               <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                {summary.mode === "voucher"
-                  ? "Commission on these invoices"
-                  : "Commission"}
+                {summary.mode === "voucher" ? "Voucher Amount" : "Commission"}
               </p>
               <p className="mt-1 text-lg font-bold text-slate-800 dark:text-slate-100">
                 {formatDecimal(summary.commission)}
@@ -559,9 +555,7 @@ const CreateUpdateSalesmanCommissionPayment = () => {
             </div>
             <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-4 py-4">
               <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                {summary.mode === "voucher"
-                  ? "Cleared (incl. this voucher)"
-                  : "Already Cleared"}
+                {summary.mode === "voucher" ? "Paid on Voucher" : "Already Cleared"}
               </p>
               <p className="mt-1 text-lg font-bold text-slate-800 dark:text-slate-100">
                 {formatDecimal(summary.alreadyCleared)}
@@ -570,7 +564,7 @@ const CreateUpdateSalesmanCommissionPayment = () => {
             <div className="rounded-2xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 px-4 py-4">
               <p className="text-xs uppercase tracking-wide text-blue-500">
                 {summary.mode === "voucher"
-                  ? "Still Pending"
+                  ? "Pending on Voucher"
                   : "Pending Commission"}
               </p>
               <p className="mt-1 text-xl font-extrabold text-blue-700 dark:text-blue-300">
@@ -578,9 +572,7 @@ const CreateUpdateSalesmanCommissionPayment = () => {
               </p>
               {summary.mode === "voucher" ? (
                 <p className="mt-1 text-xs text-blue-600/80 dark:text-blue-300/80">
-                  Not covered by this voucher (
-                  {formatDecimal(summary.voucherAmount)}) — left to voucher
-                  later.
+                  Voucher total minus amount settled from bank/cash.
                 </p>
               ) : null}
             </div>

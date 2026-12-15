@@ -222,9 +222,9 @@ const GetAllSalesmanCommissionPayment = () => {
                     <th className="px-4 py-3">Status</th>
                     <th
                       className="px-4 py-3"
-                      title="Commission still left on these invoices that is not covered by this voucher"
+                      title="Voucher amount still unpaid (voucher total minus settled from bank/cash)"
                     >
-                      Still Pending
+                      Pending
                     </th>
                     <th className="px-4 py-3">Actions</th>
                   </tr>
@@ -271,7 +271,7 @@ const GetAllSalesmanCommissionPayment = () => {
                       </td>
                       <td
                         className="px-4 py-3 font-semibold text-blue-600 dark:text-blue-400"
-                        title="Not covered by this voucher — still left to voucher later"
+                        title="Amount left to pay on this voucher"
                       >
                         {formatDecimal(record.commissionPendingAmount)}
                       </td>
