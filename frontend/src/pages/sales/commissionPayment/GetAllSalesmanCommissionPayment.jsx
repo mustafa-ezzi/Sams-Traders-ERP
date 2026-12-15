@@ -15,6 +15,7 @@ import { dimensionToCompanyConfig } from "../../../utils/dimensionCompany";
 import { usePersistedListState } from "../../../hooks/usePersistedListState";
 import { useToast } from "../../../context/ToastContext";
 import { useAuth } from "../../../context/AuthContext";
+import { canWriteModule } from "../../../utils/tenantAccess";
 
 const extractErrorMessage = (error) => {
   const data = error?.response?.data;
@@ -35,7 +36,12 @@ const extractErrorMessage = (error) => {
 const GetAllSalesmanCommissionPayment = () => {
   const navigate = useNavigate();
   const toast = useToast();
-  const { allowedDimensions } = useAuth();
+  const { allowedDimensions, isTenantChild, uiPermissions } = useAuth();
+  const canWrite = canWriteModule(
+    "salesman_commission_payments",
+    isTenantChild,
+    uiPermissions,
+  );
   const { search, page, limit, setSearch, setPage } =
     usePersistedListState("commission-payments");
   const [records, setRecords] = useState([]);
@@ -167,9 +173,11 @@ const GetAllSalesmanCommissionPayment = () => {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link to="/salesman-commission-payments/create">
-              <Button type="button">New voucher</Button>
-            </Link>
+            {canWrite ? (
+              <Link to="/salesman-commission-payments/create">
+                <Button type="button">New voucher</Button>
+              </Link>
+            ) : null}
             <FormInput
               placeholder="Search voucher, salesman, invoice"
               value={search}
@@ -269,36 +277,40 @@ const GetAllSalesmanCommissionPayment = () => {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-2">
-                          {isPaid ? null : (
+                          {canWrite && !isPaid ? (
                             <Button
                               type="button"
                               onClick={() => setPayVoucher(record)}
                             >
                               Pay
                             </Button>
-                          )}
+                          ) : null}
                           <DimensionPrintButtons
                             dimensions={printDimensions}
                             recordId={record.id}
                             disabled={printLoadingId === record.id}
                             onPrint={handleOpenPrint}
                           />
-                          <Button
-                            variant="secondary"
-                            onClick={() =>
-                              navigate(
-                                `/salesman-commission-payments/${record.id}/edit`,
-                              )
-                            }
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            variant="danger"
-                            onClick={() => setDeleteId(record.id)}
-                          >
-                            Delete
-                          </Button>
+                          {canWrite ? (
+                            <>
+                              <Button
+                                variant="secondary"
+                                onClick={() =>
+                                  navigate(
+                                    `/salesman-commission-payments/${record.id}/edit`,
+                                  )
+                                }
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                variant="danger"
+                                onClick={() => setDeleteId(record.id)}
+                              >
+                                Delete
+                              </Button>
+                            </>
+                          ) : null}
                         </div>
                       </td>
                     </tr>

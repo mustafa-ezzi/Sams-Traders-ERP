@@ -4,17 +4,25 @@ TENANT_UI_PERMISSION_KEYS = frozenset(
     {
         "dashboard",
         "purchase_invoices",
+        "purchase_invoices_read",
         "purchase_returns",
+        "purchase_returns_read",
         "opening_stock",
         "suppliers",
         "sales_invoices",
+        "sales_invoices_read",
         "sales_orders",
+        "sales_orders_read",
         "sales_returns",
+        "sales_returns_read",
         "customers",
         "salesmen",
         "purchase_bank_payments",
+        "purchase_bank_payments_read",
         "sales_bank_receipts",
+        "sales_bank_receipts_read",
         "salesman_commission_payments",
+        "salesman_commission_payments_read",
         "expenses",
         "journal_vouchers",
         "bank_transfers",
@@ -48,6 +56,19 @@ TENANT_UI_PERMISSION_KEYS = frozenset(
         "accounts",
     }
 )
+
+# Write key -> read-only companion for sales/purchase documents (+ rate lists).
+DOCUMENT_READ_WRITE_MODULES = {
+    "purchase_invoices": "purchase_invoices_read",
+    "purchase_returns": "purchase_returns_read",
+    "purchase_bank_payments": "purchase_bank_payments_read",
+    "sales_invoices": "sales_invoices_read",
+    "sales_orders": "sales_orders_read",
+    "sales_returns": "sales_returns_read",
+    "sales_bank_receipts": "sales_bank_receipts_read",
+    "salesman_commission_payments": "salesman_commission_payments_read",
+    "rate_list": "rate_list_read",
+}
 
 
 def normalize_ui_permissions(raw):

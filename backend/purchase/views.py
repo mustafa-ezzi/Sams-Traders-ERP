@@ -7,7 +7,6 @@ from django.utils.timezone import now
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.journal import (
@@ -15,6 +14,11 @@ from accounts.journal import (
     sync_purchase_bank_payment_journal,
     sync_purchase_invoice_journal,
     sync_purchase_return_journal,
+)
+from accounts.access_control import (
+    PurchaseBankPaymentAccessPermission,
+    PurchaseInvoiceAccessPermission,
+    PurchaseReturnAccessPermission,
 )
 from accounts.audit_mixin import AuditedModelMixin
 from accounts.models import JournalEntry
@@ -53,7 +57,7 @@ from common.tenancy import get_request_tenant_filter, get_shared_tenant_ids
 class PurchaseInvoiceViewSet(AuditedModelMixin, viewsets.ModelViewSet):
     audit_entity_type = "purchase_invoice"
     serializer_class = PurchaseInvoiceSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [PurchaseInvoiceAccessPermission]
     pagination_class = StandardResultsSetPagination
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     ordering_fields = [
@@ -341,7 +345,7 @@ class PurchaseInvoiceViewSet(AuditedModelMixin, viewsets.ModelViewSet):
 class PurchaseReturnViewSet(AuditedModelMixin, viewsets.ModelViewSet):
     audit_entity_type = "purchase_return"
     serializer_class = PurchaseReturnSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [PurchaseReturnAccessPermission]
     pagination_class = StandardResultsSetPagination
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     ordering_fields = [
@@ -579,7 +583,7 @@ class PurchaseReturnViewSet(AuditedModelMixin, viewsets.ModelViewSet):
 class PurchaseBankPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet):
     audit_entity_type = "purchase_bank_payment"
     serializer_class = PurchaseBankPaymentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [PurchaseBankPaymentAccessPermission]
     pagination_class = StandardResultsSetPagination
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     ordering_fields = [

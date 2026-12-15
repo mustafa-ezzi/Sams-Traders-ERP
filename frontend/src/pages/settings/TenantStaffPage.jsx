@@ -8,7 +8,11 @@ import ConfirmModal from "../../components/ui/ConfirmModal";
 import { useToast } from "../../context/ToastContext";
 import tenantStaffService from "../../api/services/tenantStaffService";
 import salesmanService from "../../api/services/salesmanService";
-import { TENANT_UI_PERMISSION_GROUPS } from "../../constants/tenantUiPermissions";
+import {
+  TENANT_UI_PERMISSION_GROUPS,
+  getModuleAccessMode,
+  setModuleAccessMode,
+} from "../../constants/tenantUiPermissions";
 
 const emptyForm = {
   username: "",
@@ -20,6 +24,9 @@ const emptyForm = {
     salesman_ids: [],
   },
 };
+
+const accessSelectClassName =
+  "rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-800";
 
 const TenantStaffPage = () => {
   const toast = useToast();
@@ -38,8 +45,11 @@ const TenantStaffPage = () => {
     const term = appliedSearch.trim().toLowerCase();
     if (!term) return rows;
     return rows.filter((row) =>
-      [row.username, row.email, row.tenant_role]
-        .some((value) => String(value || "").toLowerCase().includes(term)),
+      [row.username, row.email, row.tenant_role].some((value) =>
+        String(value || "")
+          .toLowerCase()
+          .includes(term),
+      ),
     );
   }, [appliedSearch, rows]);
 
@@ -74,6 +84,13 @@ const TenantStaffPage = () => {
       else set.add(key);
       return { ...prev, ui_permissions: [...set] };
     });
+  };
+
+  const setAccessMode = (writeKey, mode) => {
+    setForm((prev) => ({
+      ...prev,
+      ui_permissions: setModuleAccessMode(prev.ui_permissions, writeKey, mode),
+    }));
   };
 
   const toggleSalesmanAccess = (salesmanId) => {
@@ -186,8 +203,10 @@ const TenantStaffPage = () => {
       <Card>
         <h2 className="text-xl font-bold text-slate-900">Staff access</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Create users for your organization with module access. Dimensions and
-          Support are not available to staff accounts.
+          Create users for your organization with module access. For sales and
+          purchase documents you can grant Read only or Read &amp; write. Link
+          salesmen under data access so staff only see their own documents.
+          Dimensions and Support are not available to staff accounts.
         </p>
       </Card>
 
@@ -214,7 +233,7 @@ const TenantStaffPage = () => {
             <FormInput
               label="User role"
               required
-              placeholder="e.g. Warehouse caretaker"
+              placeholder="e.g. Salesman"
               value={form.tenant_role}
               onChange={(e) =>
                 setForm((p) => ({ ...p, tenant_role: e.target.value }))
@@ -234,6 +253,10 @@ const TenantStaffPage = () => {
           <div>
             <p className="mb-2 text-sm font-semibold text-slate-800">
               Salesman data access
+            </p>
+            <p className="mb-2 text-xs text-slate-500">
+              Leave all unchecked for full salesman access. Select one or more
+              to restrict invoices, orders, and sales reports to those salesmen.
             </p>
             <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/80 p-4">
               {salesmen.length ? (
@@ -273,20 +296,45 @@ const TenantStaffPage = () => {
                     {group.label}
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {group.keys.map((k) => (
-                      <label
-                        key={k.id}
-                        className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
-                      >
-                        <input
-                          type="checkbox"
-                          className="rounded border-slate-300"
-                          checked={form.ui_permissions.includes(k.id)}
-                          onChange={() => togglePerm(k.id)}
-                        />
-                        {k.label}
-                      </label>
-                    ))}
+                    {group.keys
+                      .filter((k) => !k.hidden)
+                      .map((k) =>
+                        k.accessMode ? (
+                          <label
+                            key={k.id}
+                            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+                          >
+                            {k.label}
+                            <select
+                              className={accessSelectClassName}
+                              value={getModuleAccessMode(
+                                form.ui_permissions,
+                                k.id,
+                              )}
+                              onChange={(event) =>
+                                setAccessMode(k.id, event.target.value)
+                              }
+                            >
+                              <option value="none">No access</option>
+                              <option value="read">Read only</option>
+                              <option value="write">Read &amp; write</option>
+                            </select>
+                          </label>
+                        ) : (
+                          <label
+                            key={k.id}
+                            className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+                          >
+                            <input
+                              type="checkbox"
+                              className="rounded border-slate-300"
+                              checked={form.ui_permissions.includes(k.id)}
+                              onChange={() => togglePerm(k.id)}
+                            />
+                            {k.label}
+                          </label>
+                        ),
+                      )}
                   </div>
                 </div>
               ))}

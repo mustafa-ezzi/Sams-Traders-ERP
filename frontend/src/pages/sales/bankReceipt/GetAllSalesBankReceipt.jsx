@@ -11,6 +11,8 @@ import { formatDecimal } from "../../../utils/format";
 import { buildListOrdering } from "../../../utils/listOrdering";
 import { usePersistedListState } from "../../../hooks/usePersistedListState";
 import { useToast } from "../../../context/ToastContext";
+import { useAuth } from "../../../context/AuthContext";
+import { canWriteModule } from "../../../utils/tenantAccess";
 
 const extractErrorMessage = (error) => {
   const data = error?.response?.data;
@@ -43,6 +45,12 @@ const orderingFields = {
 const GetAllSalesBankReceipt = () => {
   const navigate = useNavigate();
   const toast = useToast();
+  const { isTenantChild, uiPermissions } = useAuth();
+  const canWrite = canWriteModule(
+    "sales_bank_receipts",
+    isTenantChild,
+    uiPermissions,
+  );
   const {
     search,
     page,
@@ -130,9 +138,11 @@ const GetAllSalesBankReceipt = () => {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link to="/sales-bank-receipts/create">
-              <Button type="button">New receipt</Button>
-            </Link>
+            {canWrite ? (
+              <Link to="/sales-bank-receipts/create">
+                <Button type="button">New receipt</Button>
+              </Link>
+            ) : null}
             <FormInput
               placeholder="Search receipt, customer, invoice, bank"
               value={search}
@@ -265,20 +275,26 @@ const GetAllSalesBankReceipt = () => {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex gap-2">
-                          <Button
-                            variant="secondary"
-                            onClick={() =>
-                              navigate(`/sales-bank-receipts/${record.id}/edit`)
-                            }
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            variant="danger"
-                            onClick={() => setDeleteId(record.id)}
-                          >
-                            Delete
-                          </Button>
+                          {canWrite ? (
+                            <>
+                              <Button
+                                variant="secondary"
+                                onClick={() =>
+                                  navigate(
+                                    `/sales-bank-receipts/${record.id}/edit`,
+                                  )
+                                }
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                variant="danger"
+                                onClick={() => setDeleteId(record.id)}
+                              >
+                                Delete
+                              </Button>
+                            </>
+                          ) : null}
                         </div>
                       </td>
                     </tr>

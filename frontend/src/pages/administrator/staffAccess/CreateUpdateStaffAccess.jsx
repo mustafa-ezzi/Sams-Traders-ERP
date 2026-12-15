@@ -6,7 +6,12 @@ import FormInput from "../../../components/ui/FormInput";
 import { useToast } from "../../../context/ToastContext";
 import tenantStaffService from "../../../api/services/tenantStaffService";
 import salesmanService from "../../../api/services/salesmanService";
-import { TENANT_UI_PERMISSION_GROUPS } from "../../../constants/tenantUiPermissions";
+import {
+  TENANT_UI_PERMISSION_GROUPS,
+  getModuleAccessMode,
+  setModuleAccessMode,
+} from "../../../constants/tenantUiPermissions";
+
 const emptyForm = {
   username: "",
   email: "",
@@ -17,6 +22,10 @@ const emptyForm = {
     salesman_ids: [],
   },
 };
+
+const accessSelectClassName =
+  "rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-800";
+
 const fetchAllSalesmen = async () => {
   const limit = 100;
   let page = 1;
@@ -32,6 +41,7 @@ const fetchAllSalesmen = async () => {
 
   return salesmen;
 };
+
 const CreateUpdateStaffAccess = () => {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -41,11 +51,13 @@ const CreateUpdateStaffAccess = () => {
   const [salesmen, setSalesmen] = useState([]);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
+
   useEffect(() => {
     fetchAllSalesmen()
       .then(setSalesmen)
       .catch(() => setSalesmen([]));
   }, []);
+
   useEffect(() => {
     if (!isEdit || !id) {
       setForm(emptyForm);
@@ -80,6 +92,7 @@ const CreateUpdateStaffAccess = () => {
       .catch(() => toast.error("Failed to load staff user"))
       .finally(() => setLoading(false));
   }, [isEdit, id, navigate, toast]);
+
   const togglePerm = (key) => {
     setForm((prev) => {
       const set = new Set(prev.ui_permissions);
@@ -88,25 +101,14 @@ const CreateUpdateStaffAccess = () => {
       return { ...prev, ui_permissions: [...set] };
     });
   };
-  const rateListAccess = form.ui_permissions.includes("rate_list")
-    ? "write"
-    : form.ui_permissions.includes("rate_list_read")
-      ? "read"
-      : "none";
-  const setRateListAccess = (mode) => {
-    setForm((prev) => {
-      const set = new Set(prev.ui_permissions);
-      set.delete("rate_list");
-      set.delete("rate_list_read");
-      if (mode === "read") {
-        set.add("rate_list_read");
-      } else if (mode === "write") {
-        set.add("rate_list_read");
-        set.add("rate_list");
-      }
-      return { ...prev, ui_permissions: [...set] };
-    });
+
+  const setAccessMode = (writeKey, mode) => {
+    setForm((prev) => ({
+      ...prev,
+      ui_permissions: setModuleAccessMode(prev.ui_permissions, writeKey, mode),
+    }));
   };
+
   const toggleSalesmanAccess = (salesmanId) => {
     setForm((prev) => {
       const set = new Set(prev.data_access?.salesman_ids || []);
@@ -121,6 +123,7 @@ const CreateUpdateStaffAccess = () => {
       };
     });
   };
+
   const onSubmit = async (event) => {
     event.preventDefault();
     if (!form.ui_permissions.length) {
@@ -168,44 +171,36 @@ const CreateUpdateStaffAccess = () => {
       setSaving(false);
     }
   };
+
   return (
     <section className="space-y-6">
-      {" "}
       <Card>
-        {" "}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          {" "}
           <div>
-            {" "}
             <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
               {isEdit ? "Edit staff user" : "Create staff user"}
-            </h2>{" "}
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 dark:text-slate-500">
-              {" "}
-              Dimensions and Support are not available to staff accounts.{" "}
-            </p>{" "}
-          </div>{" "}
+            </h2>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              Dimensions and Support are not available to staff accounts.
+            </p>
+          </div>
           <Button
             type="button"
             variant="secondary"
             onClick={() => navigate("/settings/staff")}
           >
-            {" "}
-            Back to Staff{" "}
-          </Button>{" "}
-        </div>{" "}
-      </Card>{" "}
+            Back to Staff
+          </Button>
+        </div>
+      </Card>
       <Card>
-        {" "}
         {loading ? (
-          <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400 dark:text-slate-500">
+          <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
             Loading…
           </div>
         ) : (
           <form className="space-y-4" onSubmit={onSubmit}>
-            {" "}
             <div className="grid gap-4 md:grid-cols-2">
-              {" "}
               <FormInput
                 label="Name (login)"
                 required
@@ -213,7 +208,7 @@ const CreateUpdateStaffAccess = () => {
                 onChange={(e) =>
                   setForm((p) => ({ ...p, username: e.target.value }))
                 }
-              />{" "}
+              />
               <FormInput
                 label="Email"
                 required
@@ -222,16 +217,16 @@ const CreateUpdateStaffAccess = () => {
                 onChange={(e) =>
                   setForm((p) => ({ ...p, email: e.target.value }))
                 }
-              />{" "}
+              />
               <FormInput
                 label="User role"
                 required
-                placeholder="e.g. Warehouse caretaker"
+                placeholder="e.g. Salesman"
                 value={form.tenant_role}
                 onChange={(e) =>
                   setForm((p) => ({ ...p, tenant_role: e.target.value }))
                 }
-              />{" "}
+              />
               <FormInput
                 label={isEdit ? "New password (optional)" : "Password"}
                 required={!isEdit}
@@ -240,13 +235,12 @@ const CreateUpdateStaffAccess = () => {
                 onChange={(e) =>
                   setForm((p) => ({ ...p, password: e.target.value }))
                 }
-              />{" "}
-            </div>{" "}
+              />
+            </div>
             <div>
-              {" "}
               <p className="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
                 Salesman data access
-              </p>{" "}
+              </p>
               <div className="space-y-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 p-4">
                 {salesmen.length ? (
                   <div className="flex flex-wrap gap-2">
@@ -258,11 +252,11 @@ const CreateUpdateStaffAccess = () => {
                         <input
                           type="checkbox"
                           className="rounded border-slate-300"
-                          checked={(form.data_access?.salesman_ids || []).includes(
-                            salesman.id,
-                          )}
+                          checked={(
+                            form.data_access?.salesman_ids || []
+                          ).includes(salesman.id)}
                           onChange={() => toggleSalesmanAccess(salesman.id)}
-                        />{" "}
+                        />
                         {salesman.code ? `${salesman.code} - ` : ""}
                         {salesman.name}
                       </label>
@@ -274,36 +268,35 @@ const CreateUpdateStaffAccess = () => {
                   </p>
                 )}
               </div>
-            </div>{" "}
+            </div>
             <div>
-              {" "}
               <p className="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
                 Module permissions
-              </p>{" "}
-              <div className="space-y-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60/80 dark:bg-slate-900/70 p-4">
-                {" "}
+              </p>
+              <div className="space-y-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 p-4">
                 {TENANT_UI_PERMISSION_GROUPS.map((group) => (
                   <div key={group.label}>
-                    {" "}
-                    <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 dark:text-slate-500">
+                    <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                       {group.label}
-                    </p>{" "}
+                    </p>
                     <div className="flex flex-wrap gap-2">
-                      {" "}
                       {group.keys
                         .filter((k) => !k.hidden)
                         .map((k) =>
-                          k.id === "rate_list" ? (
+                          k.accessMode ? (
                             <label
                               key={k.id}
                               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm shadow-sm"
                             >
-                              Rate lists
+                              {k.label}
                               <select
-                                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-800"
-                                value={rateListAccess}
+                                className={accessSelectClassName}
+                                value={getModuleAccessMode(
+                                  form.ui_permissions,
+                                  k.id,
+                                )}
                                 onChange={(event) =>
-                                  setRateListAccess(event.target.value)
+                                  setAccessMode(k.id, event.target.value)
                                 }
                               >
                                 <option value="none">No access</option>
@@ -326,26 +319,25 @@ const CreateUpdateStaffAccess = () => {
                             </label>
                           ),
                         )}
-                    </div>{" "}
+                    </div>
                   </div>
-                ))}{" "}
-              </div>{" "}
-            </div>{" "}
+                ))}
+              </div>
+            </div>
             <div className="flex flex-wrap gap-2">
-              {" "}
               <Button type="submit" disabled={saving}>
-                {" "}
                 {saving
                   ? "Saving…"
                   : isEdit
                     ? "Update"
-                    : "Create staff user"}{" "}
-              </Button>{" "}
-            </div>{" "}
+                    : "Create staff user"}
+              </Button>
+            </div>
           </form>
-        )}{" "}
-      </Card>{" "}
+        )}
+      </Card>
     </section>
   );
 };
+
 export default CreateUpdateStaffAccess;

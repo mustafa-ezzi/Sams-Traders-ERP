@@ -65,7 +65,7 @@ const GenerateCommissionVoucherModal = ({
       date: report?.to_date || new Date().toISOString().slice(0, 10),
       paymentAccountId: "",
       remarks: report
-        ? `Salesman performance ${report.from_date} to ${report.to_date}${dimensionLabel}`
+        ? `Salesman commissions ${report.from_date} to ${report.to_date}${dimensionLabel}`
         : "",
     });
   }, [open, report, dimensionName]);

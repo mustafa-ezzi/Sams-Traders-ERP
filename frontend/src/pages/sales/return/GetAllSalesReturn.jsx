@@ -11,6 +11,8 @@ import { formatDecimal } from "../../../utils/format";
 import { buildListOrdering } from "../../../utils/listOrdering";
 import { usePersistedListState } from "../../../hooks/usePersistedListState";
 import { useToast } from "../../../context/ToastContext";
+import { useAuth } from "../../../context/AuthContext";
+import { canWriteModule } from "../../../utils/tenantAccess";
 const orderingFields = {
   return: "return_number",
   date: "date",
@@ -36,6 +38,8 @@ const extractErrorMessage = (error) => {
 const GetAllSalesReturn = () => {
   const navigate = useNavigate();
   const toast = useToast();
+  const { isTenantChild, uiPermissions } = useAuth();
+  const canWrite = canWriteModule("sales_returns", isTenantChild, uiPermissions);
   const {
     search,
     page,
@@ -121,10 +125,11 @@ const GetAllSalesReturn = () => {
           </div>{" "}
           <div className="flex flex-wrap items-center gap-2">
             {" "}
-            <Link to="/sales-returns/create">
-              {" "}
-              <Button type="button">New return</Button>{" "}
-            </Link>{" "}
+            {canWrite ? (
+              <Link to="/sales-returns/create">
+                <Button type="button">New return</Button>
+              </Link>
+            ) : null}
             <FormInput
               placeholder="Search return, invoice, customer"
               value={search}
@@ -212,24 +217,25 @@ const GetAllSalesReturn = () => {
                       <td className="px-4 py-3">
                         {" "}
                         <div className="flex gap-2">
-                          {" "}
-                          <Button
-                            variant="secondary"
-                            onClick={() =>
-                              navigate(`/sales-returns/${record.id}/edit`)
-                            }
-                          >
-                            {" "}
-                            Edit{" "}
-                          </Button>{" "}
-                          <Button
-                            variant="danger"
-                            onClick={() => setDeleteId(record.id)}
-                          >
-                            {" "}
-                            Delete{" "}
-                          </Button>{" "}
-                        </div>{" "}
+                          {canWrite ? (
+                            <>
+                              <Button
+                                variant="secondary"
+                                onClick={() =>
+                                  navigate(`/sales-returns/${record.id}/edit`)
+                                }
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                variant="danger"
+                                onClick={() => setDeleteId(record.id)}
+                              >
+                                Delete
+                              </Button>
+                            </>
+                          ) : null}
+                        </div>
                       </td>{" "}
                     </tr>
                   ))}{" "}

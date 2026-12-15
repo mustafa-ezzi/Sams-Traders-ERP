@@ -14,6 +14,7 @@ import { buildListOrdering } from "../../../utils/listOrdering";
 import { usePersistedListState } from "../../../hooks/usePersistedListState";
 import { useToast } from "../../../context/ToastContext";
 import { useAuth } from "../../../context/AuthContext";
+import { canWriteModule } from "../../../utils/tenantAccess";
 import IconButton from "../../../components/ui/IconButton";
 import DimensionPrintButtons from "../../../components/ui/DimensionPrintButtons";
 import PurchaseInvoicePrintModal from "../../../components/purchase/PurchaseInvoicePrintModal";
@@ -41,7 +42,12 @@ const orderingFields = {
 const GetAllPurchaseInvoice = () => {
   const navigate = useNavigate();
   const toast = useToast();
-  const { allowedDimensions, tenantId } = useAuth();
+  const { allowedDimensions, tenantId, isTenantChild, uiPermissions } = useAuth();
+  const canWrite = canWriteModule(
+    "purchase_invoices",
+    isTenantChild,
+    uiPermissions,
+  );
   const printDimensions = useMemo(
     () =>
       (allowedDimensions || []).filter(
@@ -203,10 +209,11 @@ const GetAllPurchaseInvoice = () => {
           </div>{" "}
           <div className="flex flex-wrap items-center gap-2">
             {" "}
-            <Link to="/purchase-invoices/create">
-              {" "}
-              <Button type="button">New invoice</Button>{" "}
-            </Link>{" "}
+            {canWrite ? (
+              <Link to="/purchase-invoices/create">
+                <Button type="button">New invoice</Button>
+              </Link>
+            ) : null}
             <FormInput
               placeholder="Search invoice, supplier, warehouse"
               value={search}
@@ -342,18 +349,24 @@ const GetAllPurchaseInvoice = () => {
                               disabled={printLoadingId === record.id}
                               onPrint={handleOpenPrint}
                             />
-                            <IconButton
-                              icon="edit"
-                              label="Edit invoice"
-                              onClick={() =>
-                                navigate(`/purchase-invoices/${record.id}/edit`)
-                              }
-                            />
-                            <IconButton
-                              icon="delete"
-                              label="Delete invoice"
-                              onClick={() => setDeleteId(record.id)}
-                            />
+                            {canWrite ? (
+                              <>
+                                <IconButton
+                                  icon="edit"
+                                  label="Edit invoice"
+                                  onClick={() =>
+                                    navigate(
+                                      `/purchase-invoices/${record.id}/edit`,
+                                    )
+                                  }
+                                />
+                                <IconButton
+                                  icon="delete"
+                                  label="Delete invoice"
+                                  onClick={() => setDeleteId(record.id)}
+                                />
+                              </>
+                            ) : null}
                           </div>
                         </td>{" "}
                       </tr>

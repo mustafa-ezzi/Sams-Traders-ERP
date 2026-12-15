@@ -5,6 +5,7 @@ import { useTheme } from "../context/ThemeContext";
 import Button from "./ui/Button";
 import GlobalSearch from "./GlobalSearch";
 import dimensionService from "../api/services/dimensionService";
+import { childMaySeeNavPerm } from "../utils/tenantAccess";
 
 /* ─────────────────────────────────────────────────────────────────
    SVG ICON PRIMITIVE
@@ -429,7 +430,7 @@ const navigation = [
           },
           {
             to: "/reports/salesman",
-            label: "Salesman Performance",
+            label: "Salesman Commissions",
             icon: icons.reports,
             perm: "reports_salesman",
           },
@@ -605,7 +606,7 @@ const pageTitles = {
   "/reports/sales/by-dimension": { title: "Sales by Dimension", eyebrow: "Reports" },
   "/reports/sales/returns": { title: "Sales Returns", eyebrow: "Reports" },
   "/reports/sales/receipts": { title: "Sales Receipts", eyebrow: "Reports" },
-  "/reports/salesman": { title: "Salesman Performance", eyebrow: "Reports" },
+  "/reports/salesman": { title: "Salesman Commissions", eyebrow: "Reports" },
   "/reports/inventory/stock-quantity": {
     title: "Stock by Quantity",
     eyebrow: "Reports",
@@ -681,10 +682,8 @@ const filterNavItems = (items = [], { isTenantChild, perms }) =>
   items.filter((item) => {
     if (item.orgAdminOnly) return !isTenantChild;
     if (!isTenantChild) return true;
-    if (item.perm === "rate_list") {
-      return perms.includes("rate_list") || perms.includes("rate_list_read");
-    }
-    return Boolean(item.perm && perms.includes(item.perm));
+    if (!item.perm) return false;
+    return childMaySeeNavPerm(item.perm, perms);
   });
 
 const NavLinkItem = ({ item, onNavigate, compact = false }) => (

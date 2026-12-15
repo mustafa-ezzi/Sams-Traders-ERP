@@ -1,3 +1,8 @@
+from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
+
+from accounts.tenant_ui_permissions import DOCUMENT_READ_WRITE_MODULES
+
+
 def get_user_allowed_salesman_ids(user):
     if not getattr(user, "parent_user_id", None):
         return []
@@ -19,3 +24,43 @@ def user_can_access_salesman(user, salesman_id):
     if not salesman_ids:
         return True
     return str(salesman_id or "") in salesman_ids
+
+
+def make_document_access_permission(write_key):
+    """
+    Permission factory for sales/purchase document modules.
+    Org admins: full access.
+    Staff: SAFE methods need write or *_read; mutating methods need write.
+    """
+    read_key = DOCUMENT_READ_WRITE_MODULES.get(write_key)
+
+    class DocumentModuleAccessPermission(IsAuthenticated):
+        def has_permission(self, request, view):
+            if not super().has_permission(request, view):
+                return False
+            user = request.user
+            if not getattr(user, "parent_user_id", None):
+                return True
+            perms = set(user.ui_permissions or [])
+            if request.method in SAFE_METHODS:
+                if write_key in perms:
+                    return True
+                return bool(read_key and read_key in perms)
+            return write_key in perms
+
+    DocumentModuleAccessPermission.__name__ = f"{write_key.title().replace('_', '')}AccessPermission"
+    return DocumentModuleAccessPermission
+
+
+PurchaseInvoiceAccessPermission = make_document_access_permission("purchase_invoices")
+PurchaseReturnAccessPermission = make_document_access_permission("purchase_returns")
+PurchaseBankPaymentAccessPermission = make_document_access_permission(
+    "purchase_bank_payments"
+)
+SalesInvoiceAccessPermission = make_document_access_permission("sales_invoices")
+SalesOrderAccessPermission = make_document_access_permission("sales_orders")
+SalesReturnAccessPermission = make_document_access_permission("sales_returns")
+SalesBankReceiptAccessPermission = make_document_access_permission("sales_bank_receipts")
+SalesmanCommissionPaymentAccessPermission = make_document_access_permission(
+    "salesman_commission_payments"
+)

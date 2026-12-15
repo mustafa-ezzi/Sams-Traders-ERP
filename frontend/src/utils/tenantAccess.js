@@ -1,20 +1,31 @@
-import { ALL_TENANT_UI_KEYS } from "../constants/tenantUiPermissions";
+import {
+  ALL_TENANT_UI_KEYS,
+  DOCUMENT_READ_WRITE_MODULES,
+} from "../constants/tenantUiPermissions";
 
 /** First landing path when a child user does not have dashboard access. */
 const PERM_HOME = {
   dashboard: "/",
   purchase_invoices: "/purchase-invoices",
+  purchase_invoices_read: "/purchase-invoices",
   purchase_returns: "/purchase-returns",
+  purchase_returns_read: "/purchase-returns",
   opening_stock: "/opening-stock",
   suppliers: "/suppliers",
   sales_invoices: "/sales-invoices",
+  sales_invoices_read: "/sales-invoices",
   sales_orders: "/sales-orders",
+  sales_orders_read: "/sales-orders",
   sales_returns: "/sales-returns",
+  sales_returns_read: "/sales-returns",
   customers: "/customers",
   salesmen: "/salesmen",
   purchase_bank_payments: "/purchase-bank-payments",
+  purchase_bank_payments_read: "/purchase-bank-payments",
   sales_bank_receipts: "/sales-bank-receipts",
+  sales_bank_receipts_read: "/sales-bank-receipts",
   salesman_commission_payments: "/salesman-commission-payments",
+  salesman_commission_payments_read: "/salesman-commission-payments",
   expenses: "/expenses",
   bank_transfers: "/bank-transfers",
   reports_balance_sheet: "/reports/balance-sheet",
@@ -47,6 +58,19 @@ const PERM_HOME = {
   accounts: "/accounts",
 };
 
+/** Path prefix -> write permission key for document modules with read/write. */
+const DOCUMENT_PATH_WRITE_KEYS = [
+  ["/purchase-invoices", "purchase_invoices"],
+  ["/purchase-returns", "purchase_returns"],
+  ["/purchase-bank-payments", "purchase_bank_payments"],
+  ["/sales-invoices", "sales_invoices"],
+  ["/sales-orders", "sales_orders"],
+  ["/sales-returns", "sales_returns"],
+  ["/sales-bank-receipts", "sales_bank_receipts"],
+  ["/salesman-commission-payments", "salesman_commission_payments"],
+  ["/rate-lists", "rate_list"],
+];
+
 export function childHomePath(uiPermissions) {
   if (!uiPermissions?.length) return "/";
   if (uiPermissions.includes("dashboard")) return "/";
@@ -74,7 +98,6 @@ export function pathToPermissionKey(pathname) {
   if (p.startsWith("/masters/brands")) return "masters_brands";
   if (p.startsWith("/masters/categories")) return "masters_categories";
   if (p.startsWith("/masters/rate-list-groups")) return "rate_list_groups";
-  if (p.startsWith("/rate-lists/create")) return "rate_list";
   if (p.startsWith("/rate-lists")) return "rate_list";
 
   if (p.startsWith("/purchase-invoices")) return "purchase_invoices";
@@ -126,6 +149,23 @@ export function pathToPermissionKey(pathname) {
   return null;
 }
 
+function isMutatingDocumentPath(pathname) {
+  const p = (pathname || "").split("?")[0];
+  return (
+    p.includes("/create") ||
+    /\/[^/]+\/edit\/?$/.test(p) ||
+    /\/[^/]+\/edit\//.test(p)
+  );
+}
+
+function documentWriteKeyForPath(pathname) {
+  const p = (pathname || "").split("?")[0];
+  for (const [prefix, writeKey] of DOCUMENT_PATH_WRITE_KEYS) {
+    if (p.startsWith(prefix)) return writeKey;
+  }
+  return null;
+}
+
 export function childMayAccessPath(isTenantChild, uiPermissions, pathname) {
   if (!isTenantChild) return true;
   const key = pathToPermissionKey(pathname);
@@ -139,16 +179,48 @@ export function childMayAccessPath(isTenantChild, uiPermissions, pathname) {
   }
   if (!key) return false;
   const perms = uiPermissions || [];
-  if (key === "rate_list") {
-    if (pathname?.startsWith("/rate-lists/create")) {
-      return perms.includes("rate_list");
+
+  const writeKey = documentWriteKeyForPath(pathname);
+  if (writeKey && DOCUMENT_READ_WRITE_MODULES[writeKey]) {
+    const readKey = DOCUMENT_READ_WRITE_MODULES[writeKey];
+    if (isMutatingDocumentPath(pathname)) {
+      return perms.includes(writeKey);
     }
-    return perms.includes("rate_list") || perms.includes("rate_list_read");
+    return perms.includes(writeKey) || perms.includes(readKey);
   }
+
   return perms.includes(key);
 }
 
-export function canWriteRateList(isTenantChild, uiPermissions = []) {
+/** True if child (or admin) may create/edit/delete for a document module. */
+export function canWriteModule(writeKey, isTenantChild, uiPermissions = []) {
   if (!isTenantChild) return true;
-  return (uiPermissions || []).includes("rate_list");
+  return (uiPermissions || []).includes(writeKey);
+}
+
+/** True if child may at least view a document module. */
+export function canReadModule(writeKey, isTenantChild, uiPermissions = []) {
+  if (!isTenantChild) return true;
+  const readKey = DOCUMENT_READ_WRITE_MODULES[writeKey];
+  const perms = uiPermissions || [];
+  return perms.includes(writeKey) || (readKey ? perms.includes(readKey) : false);
+}
+
+export function canWriteRateList(isTenantChild, uiPermissions = []) {
+  return canWriteModule("rate_list", isTenantChild, uiPermissions);
+}
+
+/** Nav item is visible if write or read key is granted. */
+export function childMaySeeNavPerm(perm, uiPermissions = []) {
+  if (!perm) return true;
+  const perms = uiPermissions || [];
+  if (DOCUMENT_READ_WRITE_MODULES[perm]) {
+    return (
+      perms.includes(perm) || perms.includes(DOCUMENT_READ_WRITE_MODULES[perm])
+    );
+  }
+  if (perm === "rate_list") {
+    return perms.includes("rate_list") || perms.includes("rate_list_read");
+  }
+  return perms.includes(perm);
 }

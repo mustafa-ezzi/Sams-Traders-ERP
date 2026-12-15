@@ -11,6 +11,7 @@ import salesmanService from "../../api/services/salesmanService";
 import { formatDecimal } from "../../utils/format";
 import { useToast } from "../../context/ToastContext";
 import { useAuth } from "../../context/AuthContext";
+import { canWriteModule } from "../../utils/tenantAccess";
 import ReportPrintWrapper from "../../components/print/ReportPrintWrapper";
 import GenerateCommissionVoucherModal from "../../components/sales/GenerateCommissionVoucherModal";
 import {
@@ -78,7 +79,12 @@ const SummaryCards = ({ summary }) => {
 const SalesmanReportsPage = () => {
   const toast = useToast();
   const navigate = useNavigate();
-  const { tenantId } = useAuth();
+  const { tenantId, isTenantChild, uiPermissions } = useAuth();
+  const canWriteCommissionVoucher = canWriteModule(
+    "salesman_commission_payments",
+    isTenantChild,
+    uiPermissions,
+  );
   const [dimensions, setDimensions] = useState([]);
   const [salesmen, setSalesmen] = useState([]);
   const [loadingSetup, setLoadingSetup] = useState(false);
@@ -268,30 +274,34 @@ const SalesmanReportsPage = () => {
           </span>
         ),
       },
-      {
-        key: "actions",
-        label: "Voucher",
-        sortable: false,
-        align: "right",
-        render: (row) => (
-          <Button
-            type="button"
-            variant="secondary"
-            className="cl-no-print whitespace-nowrap !px-3 !py-1.5 text-xs"
-            onClick={() => setVoucherSalesman(row)}
-            title={
-              row.dimension_name
-                ? `Generate voucher for ${row.dimension_name}`
-                : "Generate voucher"
-            }
-          >
-            Generate Voucher
-          </Button>
-        ),
-      },
+      ...(canWriteCommissionVoucher
+        ? [
+            {
+              key: "actions",
+              label: "Voucher",
+              sortable: false,
+              align: "right",
+              render: (row) => (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="cl-no-print whitespace-nowrap !px-3 !py-1.5 text-xs"
+                  onClick={() => setVoucherSalesman(row)}
+                  title={
+                    row.dimension_name
+                      ? `Generate voucher for ${row.dimension_name}`
+                      : "Generate voucher"
+                  }
+                >
+                  Generate Voucher
+                </Button>
+              ),
+            },
+          ]
+        : []),
     );
     return cols;
-  }, [showDimension]);
+  }, [showDimension, canWriteCommissionVoucher]);
 
   const invoiceColumns = useMemo(() => {
     const cols = [
@@ -481,7 +491,7 @@ const SalesmanReportsPage = () => {
       <Card className="space-y-5">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-            Salesman Performance Report
+            Salesman Commissions
           </h2>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Track net sales, sales commission on invoices, collections, and
@@ -552,15 +562,15 @@ const SalesmanReportsPage = () => {
         loading={loadingReport}
         error={error}
         isEmpty={!loadingReport && !error && !report}
-        emptyMessage="Generate the report to view salesman performance."
+        emptyMessage="Generate the report to view salesman commissions."
       >
         {report ? (
           <ReportPrintWrapper
-            title="Salesman Report"
+            title="Salesman Commissions"
             subtitle={`${report.from_date} to ${report.to_date}`}
             orientation="landscape"
             metaLeft={[
-              { label: "Report Type", value: "Salesman Report" },
+              { label: "Report Type", value: "Salesman Commissions" },
               {
                 label: "Range",
                 value: `${report.from_date} to ${report.to_date}`,

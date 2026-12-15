@@ -17,6 +17,7 @@ import { usePersistedListState } from "../../../hooks/usePersistedListState";
 import { dimensionToCompanyConfig } from "../../../utils/dimensionCompany";
 import { useToast } from "../../../context/ToastContext";
 import { useAuth } from "../../../context/AuthContext";
+import { canWriteModule } from "../../../utils/tenantAccess";
 import { formatDisplayDate } from "../invoice/salesInvoiceShared";
 
 const extractErrorMessage = (error) => {
@@ -60,7 +61,8 @@ const statusToInvoicedParam = (status) => {
 const GetAllSalesOrder = () => {
   const navigate = useNavigate();
   const toast = useToast();
-  const { allowedDimensions, tenantId } = useAuth();
+  const { allowedDimensions, tenantId, isTenantChild, uiPermissions } = useAuth();
+  const canWrite = canWriteModule("sales_orders", isTenantChild, uiPermissions);
   const printDimensions = useMemo(
     () =>
       (allowedDimensions || []).filter(
@@ -222,9 +224,11 @@ const GetAllSalesOrder = () => {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link to="/sales-orders/create">
-              <Button type="button">New order</Button>
-            </Link>
+            {canWrite ? (
+              <Link to="/sales-orders/create">
+                <Button type="button">New order</Button>
+              </Link>
+            ) : null}
             <FormInput
               placeholder="Search order, customer, address"
               value={search}
@@ -339,20 +343,26 @@ const GetAllSalesOrder = () => {
                             disabled={printLoadingId === record.id}
                             onPrint={handleOpenPrint}
                           />
-                          <Button
-                            variant="secondary"
-                            disabled={record.isInvoiced}
-                            onClick={() => navigate(`/sales-orders/${record.id}/edit`)}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            variant="danger"
-                            disabled={record.isInvoiced}
-                            onClick={() => setDeleteId(record.id)}
-                          >
-                            Delete
-                          </Button>
+                          {canWrite ? (
+                            <>
+                              <Button
+                                variant="secondary"
+                                disabled={record.isInvoiced}
+                                onClick={() =>
+                                  navigate(`/sales-orders/${record.id}/edit`)
+                                }
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                variant="danger"
+                                disabled={record.isInvoiced}
+                                onClick={() => setDeleteId(record.id)}
+                              >
+                                Delete
+                              </Button>
+                            </>
+                          ) : null}
                         </div>
                       </td>
                     </tr>
