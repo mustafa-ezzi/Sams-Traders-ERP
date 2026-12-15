@@ -8,15 +8,17 @@ const mapPayment = (payment) => ({
   salesInvoiceId: payment.sales_invoice?.id || payment.sales_invoice_id || "",
   paymentAccountId: payment.payment_account?.id || payment.payment_account_id || "",
   payment: payment.payment ?? 0,
+  paidAmount: payment.paid_amount ?? payment.paidAmount ?? 0,
   paidDate: payment.paid_date ?? payment.paidDate ?? "",
-  isPaid: Boolean(
-    payment.is_paid ?? payment.payment_account?.id ?? payment.payment_account_id,
-  ),
+  isPaid: Boolean(payment.is_paid),
   invoice_count: payment.invoice_count ?? payment.lines?.length ?? 0,
   lines: payment.lines || [],
   commissionAmount: payment.commission_amount ?? payment.commissionAmount ?? 0,
   commissionPaidAmount:
-    payment.commission_paid_amount ?? payment.commissionPaidAmount ?? 0,
+    payment.commission_paid_amount ??
+    payment.commissionPaidAmount ??
+    payment.paid_amount ??
+    0,
   commissionPendingAmount:
     payment.commission_pending_amount ?? payment.commissionPendingAmount ?? 0,
 });

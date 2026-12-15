@@ -231,7 +231,10 @@ const GetAllSalesmanCommissionPayment = () => {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-700 bg-white dark:bg-slate-800">
                   {records.map((record) => {
-                    const isPaid = Boolean(record.isPaid || record.payment_account);
+                    const pending = Number(record.commissionPendingAmount || 0);
+                    const paid = Number(record.commissionPaidAmount || 0);
+                    const isPaid = Boolean(record.isPaid) || pending <= 0;
+                    const isPartial = !isPaid && paid > 0;
                     return (
                     <tr key={record.id}>
                       <td className="px-4 py-3 font-semibold text-slate-900 dark:text-slate-100">
@@ -263,6 +266,10 @@ const GetAllSalesmanCommissionPayment = () => {
                           <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
                             Paid{record.paidDate ? ` ${record.paidDate}` : ""}
                           </span>
+                        ) : isPartial ? (
+                          <span className="inline-flex rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-700 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
+                            Partial
+                          </span>
                         ) : (
                           <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
                             Unpaid
@@ -277,7 +284,7 @@ const GetAllSalesmanCommissionPayment = () => {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-2">
-                          {canWrite && !isPaid ? (
+                          {canWrite && pending > 0 ? (
                             <Button
                               type="button"
                               onClick={() => setPayVoucher(record)}

@@ -1732,6 +1732,7 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
             "payment_account",
             "payment_account_id",
             "payment",
+            "paid_amount",
             "paid_date",
             "is_paid",
             "remarks",
@@ -1748,6 +1749,7 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
             "voucher_number",
             "payable_account",
             "payment_account",
+            "paid_amount",
             "is_paid",
             "invoice_count",
             "commission_amount",
@@ -1758,7 +1760,9 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
         ]
 
     def get_is_paid(self, obj):
-        return bool(obj.payment_account_id)
+        paid = quantize_money(getattr(obj, "paid_amount", None) or Decimal("0.00"))
+        total = quantize_money(obj.payment or Decimal("0.00"))
+        return paid >= total > Decimal("0.00")
 
     def get_invoice_count(self, obj):
         lines = getattr(obj, "_prefetched_objects_cache", {}).get("lines")
@@ -1813,15 +1817,15 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
 
     def get_commission_paid_amount(self, obj):
         """How much of this voucher has been settled from bank/cash."""
-        if obj.payment_account_id:
-            return str(quantize_money(obj.payment))
-        return str(Decimal("0.00"))
+        return str(
+            quantize_money(getattr(obj, "paid_amount", None) or Decimal("0.00"))
+        )
 
     def get_commission_pending_amount(self, obj):
         """Voucher balance still to pay: voucher amount minus settled amount."""
-        if obj.payment_account_id:
-            return str(Decimal("0.00"))
-        return str(quantize_money(obj.payment or Decimal("0.00")))
+        total = quantize_money(obj.payment or Decimal("0.00"))
+        paid = quantize_money(getattr(obj, "paid_amount", None) or Decimal("0.00"))
+        return str(max(quantize_money(total - paid), Decimal("0.00")))
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -2067,6 +2071,8 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
         validated_data.pop("lines", None)
         resolved_lines = self.context.get("resolved_lines") or []
 
+        payment_total = quantize_money(validated_data.get("payment") or Decimal("0.00"))
+        paid_amount = payment_total if payment_account_id else Decimal("0.00")
         payment = SalesmanCommissionPayment.objects.create(
             tenant_id=tenant_id,
             salesman_id=salesman_id,
@@ -2075,6 +2081,7 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
             ),
             payable_account=self._resolve_payable_account(),
             payment_account_id=payment_account_id or None,
+            paid_amount=paid_amount,
             voucher_number=self._generate_voucher_number(tenant_id),
             **validated_data,
         )
@@ -2090,6 +2097,13 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
             instance.payment_account_id = (
                 validated_data.pop("payment_account_id") or None
             )
+            # Manual edit with blank pay-from clears settlement; with account set, treat as full pay.
+            if instance.payment_account_id:
+                instance.paid_amount = quantize_money(
+                    validated_data.get("payment", instance.payment) or Decimal("0.00")
+                )
+            else:
+                instance.paid_amount = Decimal("0.00")
         if "paid_date" in validated_data:
             instance.paid_date = validated_data.pop("paid_date")
         elif not instance.payment_account_id:

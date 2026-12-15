@@ -761,8 +761,8 @@ def _build_salesman_commission_payment_lines(payment):
 
 
 def _build_salesman_commission_settlement_lines(payment):
-    """Settle accrued payable: Dr Payable, Cr Bank/Cash."""
-    amount = quantize_money(payment.payment)
+    """Settle accrued payable: Dr Payable, Cr Bank/Cash (cumulative paid_amount)."""
+    amount = quantize_money(getattr(payment, "paid_amount", None) or Decimal("0.00"))
     salesman_name = payment.salesman.name if payment.salesman_id else ""
     return [
         {
@@ -952,7 +952,8 @@ def sync_sales_bank_receipt_journal(receipt):
 
 @transaction.atomic
 def sync_salesman_commission_settlement_journal(payment):
-    if not payment.payment_account_id:
+    paid_amount = quantize_money(getattr(payment, "paid_amount", None) or Decimal("0.00"))
+    if not payment.payment_account_id or paid_amount <= Decimal("0.00"):
         delete_journal_entry(
             JournalEntry.SourceType.SALESMAN_COMMISSION_SETTLEMENT,
             payment.id,

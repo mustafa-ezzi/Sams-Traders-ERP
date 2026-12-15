@@ -1079,11 +1079,14 @@ class SalesmanCommissionPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet)
 
     @action(detail=True, methods=["post"], url_path="pay")
     def pay(self, request, pk=None):
-        """Settle an accrued commission voucher from bank/cash. Dr Payable, Cr Bank."""
+        """Settle (full or partial) accrued commission from bank/cash. Dr Payable, Cr Bank."""
         instance = self.get_object()
-        if instance.payment_account_id:
+        voucher_total = quantize_money(instance.payment or Decimal("0.00"))
+        already_paid = quantize_money(instance.paid_amount or Decimal("0.00"))
+        pending = max(quantize_money(voucher_total - already_paid), Decimal("0.00"))
+        if pending <= Decimal("0.00"):
             raise ValidationError(
-                {"detail": "This commission voucher is already paid."}
+                {"detail": "This commission voucher is already fully paid."}
             )
 
         serializer = self.get_serializer(instance)
@@ -1093,6 +1096,27 @@ class SalesmanCommissionPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet)
         if not payment_account_id:
             raise ValidationError(
                 {"payment_account_id": "Select a bank or cash account to pay from."}
+            )
+
+        amount_raw = request.data.get("amount", None)
+        if amount_raw in (None, ""):
+            pay_amount = pending
+        else:
+            try:
+                pay_amount = quantize_money(Decimal(str(amount_raw)))
+            except Exception as exc:
+                raise ValidationError(
+                    {"amount": "Enter a valid payment amount."}
+                ) from exc
+        if pay_amount <= Decimal("0.00"):
+            raise ValidationError({"amount": "Payment amount must be greater than 0."})
+        if pay_amount > pending:
+            raise ValidationError(
+                {
+                    "amount": (
+                        f"Payment cannot exceed pending balance ({pending})."
+                    )
+                }
             )
 
         paid_date_raw = request.data.get("paid_date")
@@ -1109,18 +1133,29 @@ class SalesmanCommissionPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet)
             )
 
         extra_remarks = (request.data.get("remarks") or "").strip()
+        new_paid_total = quantize_money(already_paid + pay_amount)
         with transaction.atomic():
             instance.payment_account_id = payment_account_id
+            instance.paid_amount = new_paid_total
             instance.paid_date = paid_date
             if extra_remarks:
+                note = f"Paid {pay_amount}: {extra_remarks}"
                 instance.remarks = (
-                    f"{instance.remarks}\n{extra_remarks}".strip()
+                    f"{instance.remarks}\n{note}".strip()
                     if instance.remarks
-                    else extra_remarks
+                    else note
+                )
+            elif pay_amount < pending or already_paid > Decimal("0.00"):
+                note = f"Partial payment {pay_amount}"
+                instance.remarks = (
+                    f"{instance.remarks}\n{note}".strip()
+                    if instance.remarks
+                    else note
                 )
             instance.save(
                 update_fields=[
                     "payment_account",
+                    "paid_amount",
                     "paid_date",
                     "remarks",
                     "updated_at",
@@ -1133,12 +1168,17 @@ class SalesmanCommissionPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet)
         response_serializer = self.get_serializer(
             self._get_serializable_payment(instance.id)
         )
+        remaining = max(quantize_money(voucher_total - new_paid_total), Decimal("0.00"))
         return Response(
             {
                 "data": response_serializer.data,
                 "message": (
-                    f"Paid {instance.voucher_number} "
-                    f"({instance.payment}) from the selected account."
+                    f"Paid {pay_amount} on {instance.voucher_number}"
+                    + (
+                        f" ({remaining} still pending)."
+                        if remaining > Decimal("0.00")
+                        else " (fully paid)."
+                    )
                 ),
             }
         )
