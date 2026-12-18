@@ -238,23 +238,34 @@ const GenerateCommissionVoucherModal = ({
             }
           />
 
-          {reportPeriodCommission > 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm dark:border-slate-700 dark:bg-slate-800/60">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-slate-600 dark:text-slate-300">
-                  Report period commission
-                  {dimensionName ? ` (${dimensionName})` : ""}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm dark:border-slate-700 dark:bg-slate-800/60">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-slate-600 dark:text-slate-300">
+                Voucher total (pending invoices
+                {dimensionName ? ` · ${dimensionName}` : ""})
+              </span>
+              <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                {loadingOptions ? "…" : formatDecimal(totalPending)}
+              </span>
+            </div>
+            {reportPeriodCommission > 0 ? (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 dark:border-slate-600">
+                <span className="text-slate-500 dark:text-slate-400">
+                  Report period commission (reference)
                 </span>
-                <span className="font-semibold text-slate-800 dark:text-slate-100">
+                <span className="font-medium text-slate-700 dark:text-slate-200">
                   {formatDecimal(reportPeriodCommission)}
                 </span>
               </div>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Voucher total is unpaid commission for this dimension in the
-                report period (already-vouchered amounts are excluded).
-              </p>
-            </div>
-          ) : null}
+            ) : null}
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              This voucher posts only unpaid commission tied to sales invoices in
+              the period (already-vouchered amounts are excluded). Report period
+              commission can be higher when it also includes recovery on
+              opening-balance collections, which are not invoice lines and are
+              not included here.
+            </p>
+          </div>
 
           <div className="rounded-2xl border border-slate-200 dark:border-slate-700">
             <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-700">
@@ -318,7 +329,7 @@ const GenerateCommissionVoucherModal = ({
             >
               {submitting
                 ? "Generating…"
-                : `Generate One Voucher (${pendingInvoices.length})`}
+                : `Generate One Voucher · ${formatDecimal(totalPending)}`}
             </Button>
           </div>
         </form>
