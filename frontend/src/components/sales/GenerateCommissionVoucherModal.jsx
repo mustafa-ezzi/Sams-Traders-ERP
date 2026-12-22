@@ -43,6 +43,10 @@ const GenerateCommissionVoucherModal = ({
   const toast = useToast();
   const [paymentAccounts, setPaymentAccounts] = useState([]);
   const [invoiceOptions, setInvoiceOptions] = useState([]);
+  const [openingBalance, setOpeningBalance] = useState({
+    pending_amount: "0.00",
+    lines: [],
+  });
   const [loadingOptions, setLoadingOptions] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
@@ -78,11 +82,15 @@ const GenerateCommissionVoucherModal = ({
       try {
         const [accountsResponse, options] = await Promise.all([
           accountService.list({}, tenantId || ""),
-          salesmanCommissionPaymentService.getInvoiceOptions(salesmanId, "", {
-            tenantId,
-            fromDate,
-            toDate,
-          }),
+          salesmanCommissionPaymentService.getPendingCommissionOptions(
+            salesmanId,
+            "",
+            {
+              tenantId,
+              fromDate,
+              toDate,
+            },
+          ),
         ]);
         if (cancelled) return;
         const flatAccounts = flattenAccountTree(
@@ -99,7 +107,10 @@ const GenerateCommissionVoucherModal = ({
               ["BANK", "CASH"].includes(account.account_type),
           ),
         );
-        setInvoiceOptions(options || []);
+        setInvoiceOptions(options.invoices || []);
+        setOpeningBalance(
+          options.openingBalance || { pending_amount: "0.00", lines: [] },
+        );
       } catch (loadError) {
         if (!cancelled) {
           toast.error(
@@ -107,6 +118,7 @@ const GenerateCommissionVoucherModal = ({
               "Failed to load pending commission invoices",
           );
           setInvoiceOptions([]);
+          setOpeningBalance({ pending_amount: "0.00", lines: [] });
         }
       } finally {
         if (!cancelled) setLoadingOptions(false);
@@ -126,7 +138,7 @@ const GenerateCommissionVoucherModal = ({
     [invoiceOptions],
   );
 
-  const totalPending = useMemo(
+  const invoicePendingTotal = useMemo(
     () =>
       pendingInvoices.reduce(
         (sum, invoice) => sum + Number(invoice.pending_amount || 0),
@@ -134,6 +146,15 @@ const GenerateCommissionVoucherModal = ({
       ),
     [pendingInvoices],
   );
+
+  const openingBalancePending = Number(openingBalance?.pending_amount || 0);
+  const openingBalanceLines = Array.isArray(openingBalance?.lines)
+    ? openingBalance.lines
+    : [];
+
+  const totalPending = invoicePendingTotal + openingBalancePending;
+  const hasPendingCommission =
+    pendingInvoices.length > 0 || openingBalancePending > 0;
 
   if (!open) return null;
 
@@ -147,7 +168,7 @@ const GenerateCommissionVoucherModal = ({
       toast.error("Dimension is required to generate a voucher");
       return;
     }
-    if (!pendingInvoices.length) {
+    if (!hasPendingCommission) {
       toast.error("No pending commission to voucher for this salesman");
       return;
     }
@@ -241,8 +262,24 @@ const GenerateCommissionVoucherModal = ({
           <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm dark:border-slate-700 dark:bg-slate-800/60">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-slate-600 dark:text-slate-300">
-                Voucher total (pending invoices
-                {dimensionName ? ` · ${dimensionName}` : ""})
+                Invoice commission
+                {dimensionName ? ` · ${dimensionName}` : ""}
+              </span>
+              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                {loadingOptions ? "…" : formatDecimal(invoicePendingTotal)}
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-slate-600 dark:text-slate-300">
+                Opening balance commission
+              </span>
+              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                {loadingOptions ? "…" : formatDecimal(openingBalancePending)}
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 dark:border-slate-600">
+              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                Voucher total
               </span>
               <span className="font-semibold text-indigo-700 dark:text-indigo-300">
                 {loadingOptions ? "…" : formatDecimal(totalPending)}
@@ -259,11 +296,8 @@ const GenerateCommissionVoucherModal = ({
               </div>
             ) : null}
             <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-              This voucher posts only unpaid commission tied to sales invoices in
-              the period (already-vouchered amounts are excluded). Report period
-              commission can be higher when it also includes recovery on
-              opening-balance collections, which are not invoice lines and are
-              not included here.
+              Opening balance commission is posted separately from invoice
+              commission. Already-vouchered amounts are excluded.
             </p>
           </div>
 
@@ -274,7 +308,7 @@ const GenerateCommissionVoucherModal = ({
                 {dimensionName ? ` · ${dimensionName}` : ""}
               </p>
               <p className="text-sm font-bold text-indigo-600 dark:text-indigo-300">
-                Total {formatDecimal(totalPending)}
+                Total {formatDecimal(invoicePendingTotal)}
               </p>
             </div>
             {loadingOptions ? (
@@ -314,6 +348,53 @@ const GenerateCommissionVoucherModal = ({
             )}
           </div>
 
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                Opening balance
+                {dimensionName ? ` · ${dimensionName}` : ""}
+              </p>
+              <p className="text-sm font-bold text-indigo-600 dark:text-indigo-300">
+                Total {formatDecimal(openingBalancePending)}
+              </p>
+            </div>
+            {loadingOptions ? (
+              <p className="px-4 py-6 text-sm text-slate-500">Loading…</p>
+            ) : openingBalanceLines.length ? (
+              <div className="max-h-40 overflow-y-auto">
+                <table className="min-w-full text-sm">
+                  <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800/80">
+                    <tr>
+                      <th className="px-4 py-2">Receipt</th>
+                      <th className="px-4 py-2">Customer</th>
+                      <th className="px-4 py-2 text-right">Pending</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                    {openingBalanceLines.map((line) => (
+                      <tr key={line.id}>
+                        <td className="px-4 py-2 font-medium text-slate-800 dark:text-slate-100">
+                          {line.receipt_number || "Opening Balance"}
+                        </td>
+                        <td className="px-4 py-2 text-slate-600 dark:text-slate-300">
+                          {line.customer_name || "—"}
+                        </td>
+                        <td className="px-4 py-2 text-right font-semibold text-slate-800 dark:text-slate-100">
+                          {formatDecimal(line.pending_amount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="px-4 py-6 text-sm text-slate-500">
+                No pending opening-balance commission for this salesman
+                {dimensionName ? ` in ${dimensionName}` : ""}.
+              </p>
+            )}
+          </div>
+
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Leave Pay From blank to post expense → payable (shows as liability).
             Select bank/cash to clear payable immediately from that account.
@@ -325,7 +406,7 @@ const GenerateCommissionVoucherModal = ({
             </Button>
             <Button
               type="submit"
-              disabled={submitting || loadingOptions || !pendingInvoices.length}
+              disabled={submitting || loadingOptions || !hasPendingCommission}
             >
               {submitting
                 ? "Generating…"

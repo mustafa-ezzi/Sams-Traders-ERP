@@ -40,6 +40,11 @@ const TenantStaffPage = () => {
   const [deleteId, setDeleteId] = useState("");
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
+  const [presets, setPresets] = useState([]);
+  const [presetName, setPresetName] = useState("");
+  const [selectedPresetId, setSelectedPresetId] = useState("");
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [deletePresetId, setDeletePresetId] = useState("");
 
   const filteredRows = useMemo(() => {
     const term = appliedSearch.trim().toLowerCase();
@@ -53,12 +58,22 @@ const TenantStaffPage = () => {
     );
   }, [appliedSearch, rows]);
 
+  const loadPresets = async () => {
+    try {
+      const data = await tenantStaffService.listPresets();
+      setPresets(Array.isArray(data) ? data : []);
+    } catch {
+      setPresets([]);
+    }
+  };
+
   const load = async () => {
     setLoading(true);
     setError("");
     try {
       const data = await tenantStaffService.list();
       setRows(Array.isArray(data) ? data : data?.results || []);
+      await loadPresets();
     } catch (e) {
       setError(e?.response?.data?.detail || "Failed to load staff users");
     } finally {
@@ -111,6 +126,81 @@ const TenantStaffPage = () => {
   const reset = () => {
     setForm(emptyForm);
     setEditingId("");
+    setSelectedPresetId("");
+  };
+
+  const applyPreset = (presetId) => {
+    setSelectedPresetId(presetId);
+    const preset = presets.find((row) => String(row.id) === String(presetId));
+    if (!preset) return;
+    setForm((prev) => ({
+      ...prev,
+      ui_permissions: Array.isArray(preset.ui_permissions)
+        ? [...preset.ui_permissions]
+        : [],
+      data_access: {
+        salesman_ids: Array.isArray(preset.data_access?.salesman_ids)
+          ? [...preset.data_access.salesman_ids]
+          : [],
+      },
+    }));
+    toast.success(`Applied predefined access “${preset.name}”`);
+  };
+
+  const savePreset = async () => {
+    const name = presetName.trim();
+    if (!name) {
+      toast.error("Enter a name for this predefined access.");
+      return;
+    }
+    if (!form.ui_permissions.length) {
+      toast.error("Select at least one module permission before saving.");
+      return;
+    }
+    setSavingPreset(true);
+    try {
+      const payload = {
+        name,
+        ui_permissions: form.ui_permissions,
+        data_access: {
+          salesman_ids: form.data_access?.salesman_ids || [],
+        },
+      };
+      const existing = presets.find(
+        (row) => row.name.toLowerCase() === name.toLowerCase(),
+      );
+      if (existing) {
+        await tenantStaffService.updatePreset(existing.id, payload);
+        toast.success("Predefined access updated");
+      } else {
+        await tenantStaffService.createPreset(payload);
+        toast.success("Predefined access saved");
+      }
+      setPresetName("");
+      await loadPresets();
+    } catch (e) {
+      const msg =
+        e?.response?.data?.name?.[0] ||
+        e?.response?.data?.message ||
+        e?.response?.data?.detail ||
+        "Failed to save predefined access";
+      toast.error(msg);
+    } finally {
+      setSavingPreset(false);
+    }
+  };
+
+  const onDeletePreset = async () => {
+    if (!deletePresetId) return;
+    try {
+      await tenantStaffService.removePreset(deletePresetId);
+      toast.success("Predefined access removed");
+      if (selectedPresetId === deletePresetId) setSelectedPresetId("");
+      setDeletePresetId("");
+      await loadPresets();
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || "Failed to remove predefined access");
+    }
   };
 
   const onSubmit = async (event) => {
@@ -208,6 +298,65 @@ const TenantStaffPage = () => {
           salesmen under data access so staff only see their own documents.
           Dimensions and Support are not available to staff accounts.
         </p>
+      </Card>
+
+      <Card>
+        <h3 className="text-base font-bold text-slate-900">Predefined access</h3>
+        <p className="mt-1 text-sm text-slate-500">
+          Name a set of module and salesman rights, save it, then pick it later
+          to prefill the staff form.
+        </p>
+        <div className="mt-4 grid gap-3 md:grid-cols-[1fr_auto_1fr_auto]">
+          <FormInput
+            label="Access name"
+            placeholder="e.g. Salesman"
+            value={presetName}
+            onChange={(e) => setPresetName(e.target.value)}
+          />
+          <div className="flex items-end">
+            <Button
+              type="button"
+              onClick={savePreset}
+              disabled={savingPreset}
+            >
+              {savingPreset ? "Saving…" : "Save current as predefined"}
+            </Button>
+          </div>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium text-slate-700">
+              Apply predefined access
+            </span>
+            <select
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+              value={selectedPresetId}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (!value) {
+                  setSelectedPresetId("");
+                  return;
+                }
+                applyPreset(value);
+              }}
+            >
+              <option value="">Select predefined access…</option>
+              {presets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="flex items-end">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!selectedPresetId}
+              onClick={() => setDeletePresetId(selectedPresetId)}
+            >
+              Delete selected
+            </Button>
+          </div>
+        </div>
       </Card>
 
       <Card>
@@ -360,6 +509,14 @@ const TenantStaffPage = () => {
         description="This user will no longer be able to sign in."
         onCancel={() => setDeleteId("")}
         onConfirm={onDelete}
+      />
+
+      <ConfirmModal
+        open={Boolean(deletePresetId)}
+        title="Remove predefined access"
+        description="Staff already created from this template keep their current rights."
+        onCancel={() => setDeletePresetId("")}
+        onConfirm={onDeletePreset}
       />
 
       <Card>

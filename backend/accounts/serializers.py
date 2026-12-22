@@ -7,7 +7,7 @@ from django.utils.timezone import now
 
 from accounts.dimensions import build_dimension_code, get_user_active_dimension_codes
 from accounts.journal import quantize_money
-from accounts.models import Account, AuditLog, Dimension, Expense, ExpenseLine, Inquiry, User, BankTransfer, JournalVoucher, JournalVoucherLine
+from accounts.models import Account, AuditLog, Dimension, Expense, ExpenseLine, Inquiry, User, BankTransfer, JournalVoucher, JournalVoucherLine, StaffAccessPreset
 from common.tenancy import get_request_tenant_ids
 from inventory.models import Customer, Supplier
 
@@ -281,6 +281,75 @@ class TenantStaffSerializer(serializers.ModelSerializer):
             instance.set_password(password)
         instance.save()
         return instance
+
+
+class StaffAccessPresetSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StaffAccessPreset
+        fields = [
+            "id",
+            "name",
+            "ui_permissions",
+            "data_access",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate_name(self, value):
+        name = (value or "").strip()
+        if not name:
+            raise serializers.ValidationError("Preset name is required.")
+        return name
+
+    def validate_ui_permissions(self, value):
+        from accounts.tenant_ui_permissions import normalize_ui_permissions
+
+        normalized = normalize_ui_permissions(value)
+        if not normalized:
+            raise serializers.ValidationError("Select at least one allowed module.")
+        return normalized
+
+    def validate_data_access(self, value):
+        if value in (None, ""):
+            value = {}
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("Data access must be an object.")
+        salesman_ids = value.get("salesman_ids") or []
+        if not isinstance(salesman_ids, list):
+            raise serializers.ValidationError(
+                {"salesman_ids": "Salesman access must be a list."}
+            )
+        return {"salesman_ids": [str(item) for item in salesman_ids if item]}
+
+    def validate(self, attrs):
+        from accounts.models import StaffAccessPreset
+
+        request = self.context["request"]
+        tenant_id = getattr(request, "tenant_id", None) or request.user.tenant_id
+        name = attrs.get("name") or getattr(self.instance, "name", "")
+        queryset = StaffAccessPreset.objects.filter(
+            tenant_id=tenant_id,
+            name__iexact=name,
+            deleted_at__isnull=True,
+        )
+        if self.instance:
+            queryset = queryset.exclude(id=self.instance.id)
+        if queryset.exists():
+            raise serializers.ValidationError(
+                {"name": "A predefined access with this name already exists."}
+            )
+        return attrs
+
+    def create(self, validated_data):
+        from accounts.models import StaffAccessPreset
+
+        request = self.context["request"]
+        tenant_id = getattr(request, "tenant_id", None) or request.user.tenant_id
+        return StaffAccessPreset.objects.create(
+            tenant_id=tenant_id,
+            **validated_data,
+        )
 
 
 class AccountSerializer(serializers.ModelSerializer):

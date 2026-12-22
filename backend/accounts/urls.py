@@ -14,6 +14,7 @@ from .views import (
     LoginView,
     LogoutView,
     TenantStaffViewSet,
+    StaffAccessPresetViewSet,
 )
 from rest_framework.routers import DefaultRouter
 
@@ -25,6 +26,11 @@ router.register(r"bank-transfers", BankTransferViewSet, basename="bank-transfers
 router.register(r"dimensions", DimensionViewSet, basename="dimensions")
 router.register(r"inquiries", InquiryViewSet, basename="inquiries")
 router.register(r"tenant-staff", TenantStaffViewSet, basename="tenant-staff")
+router.register(
+    r"tenant-staff-access-presets",
+    StaffAccessPresetViewSet,
+    basename="tenant-staff-access-presets",
+)
 router.register(r"audit-logs", AuditLogViewSet, basename="audit-logs")
 router.register(r"admin/users", AdminUserViewSet, basename="admin-users")
 router.register(r"admin/dimensions", AdminDimensionViewSet, basename="admin-dimensions")

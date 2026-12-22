@@ -377,6 +377,15 @@ class SalesmanCommissionPaymentLine(BaseModel):
         SalesInvoice,
         on_delete=models.PROTECT,
         related_name="salesman_commission_payment_lines",
+        null=True,
+        blank=True,
+    )
+    receipt_line = models.ForeignKey(
+        "SalesBankReceiptLine",
+        on_delete=models.PROTECT,
+        related_name="salesman_commission_payment_lines",
+        null=True,
+        blank=True,
     )
     amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
 
@@ -385,10 +394,28 @@ class SalesmanCommissionPaymentLine(BaseModel):
         constraints = [
             models.UniqueConstraint(
                 fields=["payment", "sales_invoice"],
-                condition=models.Q(deleted_at__isnull=True),
+                condition=models.Q(
+                    deleted_at__isnull=True,
+                    sales_invoice__isnull=False,
+                ),
                 name="unique_active_commission_line_per_invoice",
+            ),
+            models.UniqueConstraint(
+                fields=["payment", "receipt_line"],
+                condition=models.Q(
+                    deleted_at__isnull=True,
+                    receipt_line__isnull=False,
+                ),
+                name="unique_active_commission_line_per_receipt_line",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(sales_invoice__isnull=False, receipt_line__isnull=True)
+                    | models.Q(sales_invoice__isnull=True, receipt_line__isnull=False)
+                ),
+                name="commission_line_invoice_xor_receipt",
             ),
         ]
 
     def __str__(self):
-        return f"{self.payment_id}:{self.sales_invoice_id}"
+        return f"{self.payment_id}:{self.sales_invoice_id or self.receipt_line_id}"

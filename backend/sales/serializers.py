@@ -29,6 +29,7 @@ from sales.services import (
     get_available_sale_quantity,
     get_sales_invoice_financials,
     get_salesman_commission_financials,
+    get_opening_receipt_line_commission_financials,
     get_sales_return_line_metrics,
     quantize_money,
 )
@@ -1690,9 +1691,32 @@ class SalesBankReceiptSerializer(serializers.ModelSerializer):
 
 class SalesmanCommissionPaymentLineSerializer(serializers.Serializer):
     id = serializers.UUIDField(read_only=True)
-    sales_invoice = SalesInvoiceMiniSerializer(read_only=True)
+    sales_invoice = SalesInvoiceMiniSerializer(read_only=True, allow_null=True)
     sales_invoice_id = serializers.UUIDField(write_only=True, required=False)
+    receipt_line_id = serializers.UUIDField(write_only=True, required=False)
+    receipt_line = serializers.SerializerMethodField()
+    line_kind = serializers.SerializerMethodField()
     amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+
+    def get_line_kind(self, obj):
+        if getattr(obj, "receipt_line_id", None):
+            return "OPENING_BALANCE"
+        return "INVOICE"
+
+    def get_receipt_line(self, obj):
+        receipt_line = getattr(obj, "receipt_line", None)
+        if not receipt_line:
+            return None
+        customer = getattr(receipt_line, "customer", None)
+        receipt = getattr(receipt_line, "receipt", None)
+        return {
+            "id": str(receipt_line.id),
+            "receipt_number": receipt.receipt_number if receipt else "",
+            "date": receipt.date.isoformat() if receipt and receipt.date else "",
+            "customer_name": (
+                (customer.business_name or customer.name or "") if customer else ""
+            ),
+        }
 
 
 class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
@@ -1713,6 +1737,7 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
     )
     lines = SalesmanCommissionPaymentLineSerializer(many=True, required=False)
     invoice_count = serializers.SerializerMethodField()
+    opening_balance_amount = serializers.SerializerMethodField()
     is_paid = serializers.SerializerMethodField()
     commission_amount = serializers.SerializerMethodField()
     commission_paid_amount = serializers.SerializerMethodField()
@@ -1738,6 +1763,7 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
             "remarks",
             "lines",
             "invoice_count",
+            "opening_balance_amount",
             "commission_amount",
             "commission_paid_amount",
             "commission_pending_amount",
@@ -1752,12 +1778,20 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
             "paid_amount",
             "is_paid",
             "invoice_count",
+            "opening_balance_amount",
             "commission_amount",
             "commission_paid_amount",
             "commission_pending_amount",
             "created_at",
             "updated_at",
         ]
+
+    def get_opening_balance_amount(self, obj):
+        total = Decimal("0.00")
+        for line in self._active_lines(obj):
+            if line.receipt_line_id:
+                total = quantize_money(total + (line.amount or Decimal("0.00")))
+        return str(total)
 
     def get_is_paid(self, obj):
         paid = quantize_money(getattr(obj, "paid_amount", None) or Decimal("0.00"))
@@ -1767,16 +1801,29 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
     def get_invoice_count(self, obj):
         lines = getattr(obj, "_prefetched_objects_cache", {}).get("lines")
         if lines is not None:
-            return len([line for line in lines if line.deleted_at is None])
-        return obj.lines.filter(deleted_at__isnull=True).count() or (
-            1 if obj.sales_invoice_id else 0
-        )
+            return len(
+                [
+                    line
+                    for line in lines
+                    if line.deleted_at is None and line.sales_invoice_id
+                ]
+            )
+        return obj.lines.filter(
+            deleted_at__isnull=True, sales_invoice_id__isnull=False
+        ).count() or (1 if obj.sales_invoice_id else 0)
 
     def _active_lines(self, obj):
         lines = getattr(obj, "_prefetched_objects_cache", {}).get("lines")
         if lines is not None:
             return [line for line in lines if line.deleted_at is None]
-        return list(obj.lines.filter(deleted_at__isnull=True).select_related("sales_invoice"))
+        return list(
+            obj.lines.filter(deleted_at__isnull=True).select_related(
+                "sales_invoice",
+                "receipt_line",
+                "receipt_line__receipt",
+                "receipt_line__customer",
+            )
+        )
 
     def _get_financials(self, obj):
         excluded_ids = [obj.id] if obj and obj.pk else []
@@ -1786,11 +1833,19 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
             paid = Decimal("0.00")
             pending = Decimal("0.00")
             for line in active_lines:
-                financials = get_salesman_commission_financials(
-                    line.sales_invoice,
-                    salesman_id=obj.salesman_id,
-                    excluded_payment_ids=excluded_ids,
-                )
+                if line.receipt_line_id:
+                    financials = get_opening_receipt_line_commission_financials(
+                        line.receipt_line,
+                        excluded_payment_ids=excluded_ids,
+                    )
+                elif line.sales_invoice_id:
+                    financials = get_salesman_commission_financials(
+                        line.sales_invoice,
+                        salesman_id=obj.salesman_id,
+                        excluded_payment_ids=excluded_ids,
+                    )
+                else:
+                    continue
                 commission = quantize_money(commission + financials["commission_amount"])
                 paid = quantize_money(paid + financials["paid_amount"])
                 pending = quantize_money(pending + financials["pending_amount"])
@@ -1831,7 +1886,12 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
         data = super().to_representation(instance)
         active_lines = (
             instance.lines.filter(deleted_at__isnull=True)
-            .select_related("sales_invoice")
+            .select_related(
+                "sales_invoice",
+                "receipt_line",
+                "receipt_line__receipt",
+                "receipt_line__customer",
+            )
             .order_by("created_at")
         )
         data["lines"] = SalesmanCommissionPaymentLineSerializer(
@@ -1946,16 +2006,64 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
         # Multi-line payload (generate / bulk).
         if lines_data is not None:
             if not lines_data:
-                raise serializers.ValidationError({"lines": "At least one invoice line is required."})
+                raise serializers.ValidationError({"lines": "At least one commission line is required."})
             resolved_lines = []
             total_payment = Decimal("0.00")
+            excluded_ids = [self.instance.id] if self.instance else []
+            scope_tenant = (
+                getattr(request, "tenant_id", None) or request.user.tenant_id
+            )
+            from sales.models import SalesBankReceiptLine
+
             for line in lines_data:
                 invoice_id = line.get("sales_invoice_id")
+                receipt_line_id = line.get("receipt_line_id")
                 amount = quantize_money(line.get("amount") or Decimal("0.00"))
                 if amount <= 0:
                     raise serializers.ValidationError(
                         {"lines": "Each line amount must be greater than 0."}
                     )
+                if receipt_line_id:
+                    receipt_line = (
+                        SalesBankReceiptLine.objects.select_related(
+                            "receipt", "customer", "party_opening_balance"
+                        )
+                        .filter(
+                            id=receipt_line_id,
+                            deleted_at__isnull=True,
+                            receipt__deleted_at__isnull=True,
+                            salesman_id=salesman_id,
+                            receipt_against=SalesBankReceiptLine.ReceiptAgainst.OPENING_BALANCE,
+                        )
+                        .first()
+                    )
+                    if not receipt_line:
+                        raise serializers.ValidationError(
+                            {"lines": "Opening balance receipt line not found."}
+                        )
+                    financials = get_opening_receipt_line_commission_financials(
+                        receipt_line,
+                        excluded_payment_ids=excluded_ids,
+                    )
+                    if amount > financials["pending_amount"]:
+                        raise serializers.ValidationError(
+                            {
+                                "lines": (
+                                    "Opening balance amount exceeds pending commission "
+                                    f"({financials['pending_amount']})."
+                                )
+                            }
+                        )
+                    resolved_lines.append(
+                        {
+                            "sales_invoice": None,
+                            "receipt_line": receipt_line,
+                            "amount": amount,
+                        }
+                    )
+                    total_payment = quantize_money(total_payment + amount)
+                    continue
+
                 sales_invoice = SalesInvoice.objects.select_related("salesman").filter(
                     id=invoice_id,
                     tenant_id__in=get_shared_tenant_ids(request),
@@ -1967,10 +2075,6 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
                     # Recovery-only invoices may have a different invoice salesman;
                     # still allow when commission pending exists for this salesman.
                     pass
-                excluded_ids = [self.instance.id] if self.instance else []
-                scope_tenant = (
-                    getattr(request, "tenant_id", None) or request.user.tenant_id
-                )
                 financials = get_salesman_commission_financials(
                     sales_invoice,
                     salesman_id=salesman_id,
@@ -1987,12 +2091,20 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
                         }
                     )
                 resolved_lines.append(
-                    {"sales_invoice": sales_invoice, "amount": amount}
+                    {
+                        "sales_invoice": sales_invoice,
+                        "receipt_line": None,
+                        "amount": amount,
+                    }
                 )
                 total_payment = quantize_money(total_payment + amount)
 
             attrs["payment"] = total_payment
-            attrs["sales_invoice_id"] = resolved_lines[0]["sales_invoice"].id
+            first_invoice = next(
+                (line["sales_invoice"] for line in resolved_lines if line.get("sales_invoice")),
+                None,
+            )
+            attrs["sales_invoice_id"] = first_invoice.id if first_invoice else None
             self.context["resolved_lines"] = resolved_lines
             return attrs
 
@@ -2033,7 +2145,11 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
 
         self.context["sales_invoice"] = sales_invoice
         self.context["resolved_lines"] = [
-            {"sales_invoice": sales_invoice, "amount": quantize_money(payment)}
+            {
+                "sales_invoice": sales_invoice,
+                "receipt_line": None,
+                "amount": quantize_money(payment),
+            }
         ]
         self.context["commission_financials"] = financials
         return attrs
@@ -2057,7 +2173,8 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
             SalesmanCommissionPaymentLine.objects.create(
                 tenant_id=payment.tenant_id,
                 payment=payment,
-                sales_invoice=line["sales_invoice"],
+                sales_invoice=line.get("sales_invoice"),
+                receipt_line=line.get("receipt_line"),
                 amount=line["amount"],
             )
 
@@ -2076,8 +2193,14 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
         payment = SalesmanCommissionPayment.objects.create(
             tenant_id=tenant_id,
             salesman_id=salesman_id,
-            sales_invoice_id=sales_invoice_id or (
-                resolved_lines[0]["sales_invoice"].id if resolved_lines else None
+            sales_invoice_id=sales_invoice_id
+            or next(
+                (
+                    line["sales_invoice"].id
+                    for line in resolved_lines
+                    if line.get("sales_invoice")
+                ),
+                None,
             ),
             payable_account=self._resolve_payable_account(),
             payment_account_id=payment_account_id or None,
@@ -2118,6 +2241,15 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
         if resolved_lines is not None:
             self._replace_lines(instance, resolved_lines)
             if not instance.sales_invoice_id and resolved_lines:
-                instance.sales_invoice_id = resolved_lines[0]["sales_invoice"].id
-                instance.save(update_fields=["sales_invoice_id", "updated_at"])
+                first_invoice = next(
+                    (
+                        line["sales_invoice"]
+                        for line in resolved_lines
+                        if line.get("sales_invoice")
+                    ),
+                    None,
+                )
+                if first_invoice:
+                    instance.sales_invoice_id = first_invoice.id
+                    instance.save(update_fields=["sales_invoice_id", "updated_at"])
         return instance

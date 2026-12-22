@@ -15,12 +15,28 @@ const CommissionVoucherPrintLayout = ({
   const salesmanName = voucher?.salesman?.name || "—";
   const salesmanCode = voucher?.salesman?.code || "";
   const lines = Array.isArray(voucher?.lines) ? voucher.lines : [];
-  const invoiceLabel =
-    lines.length > 1
-      ? `${lines.length} invoices`
-      : lines[0]?.sales_invoice?.invoice_number ||
+  const invoiceLines = lines.filter((line) => line.sales_invoice);
+  const openingLines = lines.filter(
+    (line) => line.line_kind === "OPENING_BALANCE" || line.receipt_line,
+  );
+  const openingAmount = openingLines.reduce(
+    (sum, line) => sum + Number(line.amount || 0),
+    0,
+  );
+  const invoiceAmount = invoiceLines.reduce(
+    (sum, line) => sum + Number(line.amount || 0),
+    0,
+  );
+  const invoiceLabel = [
+    invoiceLines.length > 1
+      ? `${invoiceLines.length} invoices`
+      : invoiceLines[0]?.sales_invoice?.invoice_number ||
         voucher?.sales_invoice?.invoice_number ||
-        "—";
+        "",
+    openingLines.length ? "Opening balance" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ") || "—";
   const payableLabel = voucher?.payable_account
     ? `${voucher.payable_account.code} — ${voucher.payable_account.name}`
     : "A/c Payables";
@@ -112,22 +128,75 @@ const CommissionVoucherPrintLayout = ({
           </tr>
         </thead>
         <tbody>
-          {lines.length ? (
-            lines.map((line) => (
-              <tr key={line.id || line.sales_invoice?.id}>
-                <td className="border border-slate-200 px-3 py-2.5">
-                  Commission — {line.sales_invoice?.invoice_number || "Invoice"}
-                  {line.sales_invoice?.date ? (
-                    <span className="mt-0.5 block text-[11px] text-slate-500">
-                      Invoice date {formatDisplayDate(line.sales_invoice.date)}
-                    </span>
-                  ) : null}
-                </td>
-                <td className="border border-slate-200 px-3 py-2.5 text-right font-semibold">
-                  {formatMoney(line.amount)}
-                </td>
-              </tr>
-            ))
+          {invoiceLines.length || openingLines.length ? (
+            <>
+              {invoiceLines.map((line) => (
+                <tr key={line.id || line.sales_invoice?.id}>
+                  <td className="border border-slate-200 px-3 py-2.5">
+                    Commission — {line.sales_invoice?.invoice_number || "Invoice"}
+                    {line.sales_invoice?.date ? (
+                      <span className="mt-0.5 block text-[11px] text-slate-500">
+                        Invoice date {formatDisplayDate(line.sales_invoice.date)}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="border border-slate-200 px-3 py-2.5 text-right font-semibold">
+                    {formatMoney(line.amount)}
+                  </td>
+                </tr>
+              ))}
+              {invoiceLines.length ? (
+                <tr>
+                  <td className="border border-slate-200 px-3 py-2 font-semibold text-slate-700">
+                    Invoice commission
+                  </td>
+                  <td className="border border-slate-200 px-3 py-2 text-right font-semibold">
+                    {formatMoney(invoiceAmount)}
+                  </td>
+                </tr>
+              ) : null}
+              {openingLines.length ? (
+                <>
+                  <tr>
+                    <td
+                      colSpan={2}
+                      className="border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-600"
+                    >
+                      Opening balance commission
+                    </td>
+                  </tr>
+                  {openingLines.map((line) => (
+                    <tr key={line.id || line.receipt_line?.id}>
+                      <td className="border border-slate-200 px-3 py-2.5">
+                        Opening Balance
+                        {line.receipt_line?.receipt_number
+                          ? ` — ${line.receipt_line.receipt_number}`
+                          : ""}
+                        {line.receipt_line?.customer_name ? (
+                          <span className="mt-0.5 block text-[11px] text-slate-500">
+                            {line.receipt_line.customer_name}
+                            {line.receipt_line.date
+                              ? ` · ${formatDisplayDate(line.receipt_line.date)}`
+                              : ""}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="border border-slate-200 px-3 py-2.5 text-right font-semibold">
+                        {formatMoney(line.amount)}
+                      </td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <td className="border border-slate-200 px-3 py-2 font-semibold text-slate-700">
+                      Opening balance amount
+                    </td>
+                    <td className="border border-slate-200 px-3 py-2 text-right font-semibold">
+                      {formatMoney(openingAmount || voucher?.opening_balance_amount)}
+                    </td>
+                  </tr>
+                </>
+              ) : null}
+            </>
           ) : (
             <tr>
               <td className="border border-slate-200 px-3 py-2.5">

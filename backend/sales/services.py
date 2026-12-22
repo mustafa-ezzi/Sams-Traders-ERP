@@ -493,3 +493,136 @@ def get_salesman_commission_financials(
         "paid_amount": paid_amount,
         "pending_amount": pending_amount,
     }
+
+
+def opening_recovery_commission_amount(receipt_line):
+    """Recovery commission on an opening-balance receipt line (matches the report)."""
+    amount = quantize_money(receipt_line.recovery_commission_amount or Decimal("0.00"))
+    if amount > Decimal("0.00"):
+        return amount
+    rate = quantize_money(receipt_line.recovery_commission_rate or Decimal("0.00"))
+    receipt_amount = quantize_money(receipt_line.amount or Decimal("0.00"))
+    if rate > Decimal("0.00"):
+        return quantize_money((receipt_amount * rate) / Decimal("100"))
+    return Decimal("0.00")
+
+
+def get_opening_balance_commission_receipts(
+    salesman_id,
+    tenant_id=None,
+    from_date=None,
+    to_date=None,
+):
+    from django.db.models import Q
+
+    queryset = (
+        SalesBankReceiptLine.objects.filter(
+            deleted_at__isnull=True,
+            receipt__deleted_at__isnull=True,
+            salesman_id=salesman_id,
+            receipt_against=SalesBankReceiptLine.ReceiptAgainst.OPENING_BALANCE,
+            party_opening_balance__isnull=False,
+        )
+        .select_related("receipt", "customer", "party_opening_balance")
+        .order_by("receipt__date", "receipt__receipt_number", "created_at")
+    )
+    if from_date:
+        queryset = queryset.filter(receipt__date__gte=from_date)
+    if to_date:
+        queryset = queryset.filter(receipt__date__lte=to_date)
+    if tenant_id:
+        queryset = queryset.filter(
+            Q(tenant_id=tenant_id)
+            | Q(party_opening_balance__tenant_id=tenant_id)
+            | Q(receipt__tenant_id=tenant_id)
+        ).distinct()
+        return [
+            line
+            for line in queryset
+            if (
+                line.tenant_id
+                or getattr(line.party_opening_balance, "tenant_id", None)
+                or line.receipt.tenant_id
+            )
+            == tenant_id
+        ]
+    return list(queryset)
+
+
+def get_opening_receipt_line_commission_financials(
+    receipt_line,
+    excluded_payment_ids=None,
+):
+    excluded_payment_ids = excluded_payment_ids or []
+    earned = opening_recovery_commission_amount(receipt_line)
+    paid_qs = SalesmanCommissionPaymentLine.objects.filter(
+        receipt_line=receipt_line,
+        deleted_at__isnull=True,
+        payment__deleted_at__isnull=True,
+    )
+    if excluded_payment_ids:
+        paid_qs = paid_qs.exclude(payment_id__in=excluded_payment_ids)
+    paid = quantize_money(
+        paid_qs.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+    )
+    pending = max(quantize_money(earned - paid), Decimal("0.00"))
+    return {
+        "commission_amount": earned,
+        "paid_amount": paid,
+        "pending_amount": pending,
+    }
+
+
+def get_salesman_opening_balance_commission_financials(
+    salesman_id,
+    tenant_id=None,
+    from_date=None,
+    to_date=None,
+    excluded_payment_ids=None,
+):
+    """Pending opening-balance recovery commission for a salesman in a dimension/period."""
+    lines = get_opening_balance_commission_receipts(
+        salesman_id,
+        tenant_id=tenant_id,
+        from_date=from_date,
+        to_date=to_date,
+    )
+
+    payload_lines = []
+    earned_total = Decimal("0.00")
+    paid_total = Decimal("0.00")
+    pending_total = Decimal("0.00")
+    for line in lines:
+        financials = get_opening_receipt_line_commission_financials(
+            line,
+            excluded_payment_ids=excluded_payment_ids,
+        )
+        if financials["commission_amount"] <= Decimal("0.00") and financials["pending_amount"] <= Decimal("0.00"):
+            continue
+        earned_total = quantize_money(earned_total + financials["commission_amount"])
+        paid_total = quantize_money(paid_total + financials["paid_amount"])
+        pending_total = quantize_money(pending_total + financials["pending_amount"])
+        if financials["pending_amount"] <= Decimal("0.00"):
+            continue
+        customer = line.customer
+        payload_lines.append(
+            {
+                "id": str(line.id),
+                "receipt_number": line.receipt.receipt_number,
+                "date": line.receipt.date,
+                "customer_name": (
+                    (customer.business_name or customer.name or "") if customer else ""
+                ),
+                "commission_amount": str(financials["commission_amount"]),
+                "paid_amount": str(financials["paid_amount"]),
+                "pending_amount": str(financials["pending_amount"]),
+            }
+        )
+
+    return {
+        "commission_amount": earned_total,
+        "paid_amount": paid_total,
+        "pending_amount": pending_total,
+        "receipt_count": len(payload_lines),
+        "lines": payload_lines,
+    }

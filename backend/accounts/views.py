@@ -97,6 +97,7 @@ from .serializers import (
     AdminUserSerializer,
     InquirySerializer,
     TenantStaffSerializer,
+    StaffAccessPresetSerializer,
 )
 from .services import admin_login_service, login_service
 from .models import (
@@ -110,6 +111,7 @@ from .models import (
     JournalLine,
     JournalVoucher,
     JournalVoucherLine,
+    StaffAccessPreset,
     User,
 )
 from .audit import log_action
@@ -273,6 +275,26 @@ class TenantStaffViewSet(AuditedModelMixin, ModelViewSet):
         ctx = super().get_serializer_context()
         ctx["parent_user"] = self.request.user
         return ctx
+
+
+class StaffAccessPresetViewSet(AuditedModelMixin, ModelViewSet):
+    """Named staff permission templates for the org admin."""
+
+    audit_entity_type = "staff_access_preset"
+    serializer_class = StaffAccessPresetSerializer
+    permission_classes = [IsAuthenticated, IsTenantOrgAdmin]
+    http_method_names = ["get", "post", "put", "patch", "delete"]
+
+    def get_queryset(self):
+        tenant_id = getattr(self.request, "tenant_id", None) or self.request.user.tenant_id
+        return StaffAccessPreset.objects.filter(
+            tenant_id=tenant_id,
+            deleted_at__isnull=True,
+        ).order_by("name")
+
+    def perform_destroy(self, instance):
+        instance.deleted_at = now()
+        instance.save(update_fields=["deleted_at", "updated_at"])
 
 
 class AuditLogViewSet(ModelViewSet):

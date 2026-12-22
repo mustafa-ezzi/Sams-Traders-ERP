@@ -12,6 +12,8 @@ const mapPayment = (payment) => ({
   paidDate: payment.paid_date ?? payment.paidDate ?? "",
   isPaid: Boolean(payment.is_paid),
   invoice_count: payment.invoice_count ?? payment.lines?.length ?? 0,
+  openingBalanceAmount:
+    payment.opening_balance_amount ?? payment.openingBalanceAmount ?? 0,
   lines: payment.lines || [],
   commissionAmount: payment.commission_amount ?? payment.commissionAmount ?? 0,
   commissionPaidAmount:
@@ -96,6 +98,49 @@ class SalesmanCommissionPaymentService {
     });
 
     return response.data.data || [];
+  }
+
+  async getPendingCommissionOptions(
+    salesmanId,
+    paymentId = "",
+    { tenantId = "", fromDate = "", toDate = "" } = {},
+  ) {
+    if (!salesmanId) {
+      return {
+        invoices: [],
+        openingBalance: {
+          commission_amount: "0.00",
+          paid_amount: "0.00",
+          pending_amount: "0.00",
+          receipt_count: 0,
+          lines: [],
+        },
+      };
+    }
+
+    const response = await axiosInstance.get(`${BASE_URL}invoice-options/`, {
+      params: {
+        salesman_id: salesmanId,
+        payment_id: paymentId || "",
+        ...(tenantId ? { tenant_id: tenantId } : {}),
+        ...(fromDate ? { from_date: fromDate } : {}),
+        ...(toDate ? { to_date: toDate } : {}),
+      },
+      headers: tenantId
+        ? { "x-tenant-id": tenantId, "x-tenant-ids": tenantId }
+        : {},
+    });
+
+    return {
+      invoices: response.data.data || [],
+      openingBalance: response.data.opening_balance || {
+        commission_amount: "0.00",
+        paid_amount: "0.00",
+        pending_amount: "0.00",
+        receipt_count: 0,
+        lines: [],
+      },
+    };
   }
 
   async pay(id, payload) {

@@ -33,6 +33,9 @@ const toNumber = (value) => {
   return Number.isFinite(parsedValue) ? parsedValue : 0;
 };
 
+const isOpeningBalanceLine = (line) =>
+  line?.line_kind === "OPENING_BALANCE" || Boolean(line?.receipt_line);
+
 const extractErrorMessage = (error) => {
   const data = error?.response?.data;
   if (!data) return "Something went wrong";
@@ -71,7 +74,29 @@ const CreateUpdateSalesmanCommissionPayment = () => {
     return lines.filter((line) => line && !line.deleted_at);
   }, [loadedVoucher]);
 
-  const isMultiInvoiceVoucher = editingId && voucherLines.length > 1;
+  const openingBalanceAmount = useMemo(() => {
+    const fromVoucher = Number(loadedVoucher?.openingBalanceAmount || 0);
+    if (fromVoucher > 0) return fromVoucher;
+    return voucherLines
+      .filter(isOpeningBalanceLine)
+      .reduce((sum, line) => sum + Number(line.amount || 0), 0);
+  }, [loadedVoucher, voucherLines]);
+
+  const invoiceCommissionAmount = useMemo(() => {
+    return voucherLines
+      .filter((line) => !isOpeningBalanceLine(line))
+      .reduce((sum, line) => sum + Number(line.amount || 0), 0);
+  }, [voucherLines]);
+
+  const isMultiInvoiceVoucher =
+    Boolean(editingId) &&
+    (voucherLines.length > 1 ||
+      voucherLines.some(
+        (line) =>
+          line.line_kind === "OPENING_BALANCE" ||
+          line.receipt_line ||
+          !line.sales_invoice,
+      ));
 
   const selectedInvoice = useMemo(
     () =>
@@ -195,7 +220,14 @@ const CreateUpdateSalesmanCommissionPayment = () => {
         const payment = await salesmanCommissionPaymentService.getById(id);
         if (cancelled) return;
         const lines = Array.isArray(payment.lines) ? payment.lines : [];
-        const multi = lines.length > 1;
+        const multi =
+          lines.length > 1 ||
+          lines.some(
+            (line) =>
+              line.line_kind === "OPENING_BALANCE" ||
+              line.receipt_line ||
+              !line.sales_invoice,
+          );
         if (!multi) {
           await loadInvoiceOptions(payment.salesmanId, payment.id);
           if (cancelled) return;
@@ -406,9 +438,8 @@ const CreateUpdateSalesmanCommissionPayment = () => {
             </h2>
             {isMultiInvoiceVoucher ? (
               <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                {loadedVoucher?.voucher_number} · {voucherLines.length} invoices
-                · multi-invoice voucher (invoice list is fixed; edit date,
-                remarks, or pay-from only)
+                {loadedVoucher?.voucher_number} · {voucherLines.length} lines
+                · voucher lines are fixed; edit date, remarks, or pay-from only
               </p>
             ) : null}
           </div>
@@ -513,7 +544,7 @@ const CreateUpdateSalesmanCommissionPayment = () => {
             <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700">
               <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-700">
                 <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                  Invoice lines ({voucherLines.length})
+                  Voucher lines ({voucherLines.length})
                 </p>
                 <p className="text-sm font-bold text-indigo-600 dark:text-indigo-300">
                   Total {formatDecimal(summary.voucherAmount)}
@@ -523,7 +554,7 @@ const CreateUpdateSalesmanCommissionPayment = () => {
                 <table className="min-w-full text-sm">
                   <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800/80">
                     <tr>
-                      <th className="px-4 py-2">Invoice</th>
+                      <th className="px-4 py-2">Particulars</th>
                       <th className="px-4 py-2 text-right">Amount</th>
                     </tr>
                   </thead>
@@ -531,7 +562,14 @@ const CreateUpdateSalesmanCommissionPayment = () => {
                     {voucherLines.map((line) => (
                       <tr key={line.id || line.sales_invoice?.id}>
                         <td className="px-4 py-2 font-medium text-slate-800 dark:text-slate-100">
-                          {line.sales_invoice?.invoice_number || "—"}
+                          {line.line_kind === "OPENING_BALANCE" ||
+                          line.receipt_line
+                            ? `Opening Balance${
+                                line.receipt_line?.receipt_number
+                                  ? ` · ${line.receipt_line.receipt_number}`
+                                  : ""
+                              }`
+                            : line.sales_invoice?.invoice_number || "—"}
                         </td>
                         <td className="px-4 py-2 text-right font-semibold text-slate-800 dark:text-slate-100">
                           {formatDecimal(line.amount)}
@@ -540,6 +578,35 @@ const CreateUpdateSalesmanCommissionPayment = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          ) : null}
+
+          {isMultiInvoiceVoucher && openingBalanceAmount > 0 ? (
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm dark:border-slate-700 dark:bg-slate-800/60">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-slate-600 dark:text-slate-300">
+                  Invoice commission
+                </span>
+                <span className="font-semibold text-slate-800 dark:text-slate-100">
+                  {formatDecimal(invoiceCommissionAmount)}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-slate-600 dark:text-slate-300">
+                  Opening balance amount
+                </span>
+                <span className="font-semibold text-slate-800 dark:text-slate-100">
+                  {formatDecimal(openingBalanceAmount)}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 dark:border-slate-600">
+                <span className="font-semibold text-slate-800 dark:text-slate-100">
+                  Voucher total
+                </span>
+                <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                  {formatDecimal(summary.voucherAmount)}
+                </span>
               </div>
             </div>
           ) : null}

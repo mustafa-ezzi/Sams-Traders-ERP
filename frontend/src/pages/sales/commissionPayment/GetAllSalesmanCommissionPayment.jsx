@@ -247,11 +247,23 @@ const GetAllSalesmanCommissionPayment = () => {
                         {record.salesman?.name}
                       </td>
                       <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                        {record.invoice_count > 1
-                          ? `${record.invoice_count} invoices`
-                          : record.sales_invoice?.invoice_number ||
-                            record.lines?.[0]?.sales_invoice?.invoice_number ||
-                            "—"}
+                        {Number(record.openingBalanceAmount || 0) > 0
+                          ? [
+                              record.invoice_count > 1
+                                ? `${record.invoice_count} invoices`
+                                : record.sales_invoice?.invoice_number ||
+                                  record.lines?.find((line) => line.sales_invoice)
+                                    ?.sales_invoice?.invoice_number ||
+                                  "",
+                              `OB ${formatDecimal(record.openingBalanceAmount)}`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")
+                          : record.invoice_count > 1
+                            ? `${record.invoice_count} invoices`
+                            : record.sales_invoice?.invoice_number ||
+                              record.lines?.[0]?.sales_invoice?.invoice_number ||
+                              "—"}
                       </td>
                       <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
                         {record.payment_account

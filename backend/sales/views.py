@@ -61,6 +61,7 @@ from sales.services import (
     get_sales_invoice_financials,
     get_sales_invoice_line_totals_by_tenant,
     get_salesman_commission_financials,
+    get_salesman_opening_balance_commission_financials,
     get_sales_return_line_metrics,
     quantize_money,
 )
@@ -1012,7 +1013,7 @@ class SalesmanCommissionPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet)
                 deleted_at__isnull=True,
             )
             .select_related("salesman", "sales_invoice", "payable_account", "payment_account")
-            .prefetch_related("lines__sales_invoice")
+            .prefetch_related("lines__sales_invoice", "lines__receipt_line__receipt", "lines__receipt_line__customer")
             .order_by("-created_at", "-date", "-id")
         )
         return filter_queryset_by_allowed_salesmen(queryset, self.request.user)
@@ -1268,7 +1269,18 @@ class SalesmanCommissionPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet)
         payment_id = request.query_params.get("payment_id")
 
         if not salesman_id:
-            return Response({"data": []})
+            return Response(
+                {
+                    "data": [],
+                    "opening_balance": {
+                        "commission_amount": "0.00",
+                        "paid_amount": "0.00",
+                        "pending_amount": "0.00",
+                        "receipt_count": 0,
+                        "lines": [],
+                    },
+                }
+            )
         if not user_can_access_salesman(request.user, salesman_id):
             raise ValidationError({"salesman_id": "You do not have access to this salesman."})
 
@@ -1329,7 +1341,32 @@ class SalesmanCommissionPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet)
                 }
             )
 
-        return Response({"data": payload})
+        opening_balance = get_salesman_opening_balance_commission_financials(
+            salesman_id,
+            tenant_id=tenant_id,
+            from_date=from_date,
+            to_date=to_date,
+            excluded_payment_ids=[current_payment.id] if current_payment else [],
+        )
+        opening_balance_payload = {
+            "commission_amount": str(opening_balance["commission_amount"]),
+            "paid_amount": str(opening_balance["paid_amount"]),
+            "pending_amount": str(opening_balance["pending_amount"]),
+            "receipt_count": opening_balance["receipt_count"],
+            "lines": [
+                {
+                    **line,
+                    "date": (
+                        line["date"].isoformat()
+                        if hasattr(line["date"], "isoformat")
+                        else line["date"]
+                    ),
+                }
+                for line in opening_balance["lines"]
+            ],
+        }
+
+        return Response({"data": payload, "opening_balance": opening_balance_payload})
 
     @action(detail=False, methods=["post"], url_path="generate-from-report")
     def generate_from_report(self, request):
@@ -1412,6 +1449,22 @@ class SalesmanCommissionPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet)
                 }
             )
 
+        opening_balance = get_salesman_opening_balance_commission_financials(
+            salesman_id,
+            tenant_id=tenant_id,
+            from_date=from_date,
+            to_date=to_date,
+        )
+        opening_lines = []
+        for opening_line in opening_balance["lines"]:
+            opening_lines.append(
+                {
+                    "receipt_line_id": opening_line["id"],
+                    "amount": opening_line["pending_amount"],
+                }
+            )
+        lines.extend(opening_lines)
+
         if not lines:
             if skipped:
                 raise ValidationError(
@@ -1426,7 +1479,7 @@ class SalesmanCommissionPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet)
             raise ValidationError(
                 {
                     "detail": (
-                        "No invoices with commission found for this salesman "
+                        "No invoices or opening-balance commission found for this salesman "
                         "in this dimension."
                     )
                 }
@@ -1438,13 +1491,17 @@ class SalesmanCommissionPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet)
                 f" ({from_date.isoformat() if from_date else '…'} to "
                 f"{to_date.isoformat() if to_date else '…'})"
             )
+        invoice_line_count = len(lines) - len(opening_lines)
+        opening_note = ""
+        if opening_lines:
+            opening_note = f", opening balance {opening_balance['pending_amount']}"
         payload = {
             "date": voucher_date,
             "salesman_id": salesman_id,
             "remarks": remarks
             or (
                 f"Generated from salesman commissions report{period_note} "
-                f"({len(lines)} invoices)"
+                f"({invoice_line_count} invoices{opening_note})"
             ),
             "payment": str(
                 sum((Decimal(line["amount"]) for line in lines), Decimal("0.00"))
@@ -1471,7 +1528,8 @@ class SalesmanCommissionPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet)
                 "skipped": skipped,
                 "message": (
                     f"Created commission voucher {created.get('voucher_number')} "
-                    f"for {len(lines)} invoice{'s' if len(lines) != 1 else ''}."
+                    f"for {invoice_line_count} invoice{'s' if invoice_line_count != 1 else ''}"
+                    f"{' + opening balance' if opening_lines else ''}."
                 ),
             },
             status=status.HTTP_201_CREATED,

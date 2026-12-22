@@ -35,6 +35,27 @@ class User(AbstractUser):
         return assigned_count < self.tenant_limit
 
 
+class StaffAccessPreset(BaseModel):
+    """Named permission templates an org admin can reuse for staff users."""
+
+    name = models.CharField(max_length=120)
+    ui_permissions = models.JSONField(default=list, blank=True)
+    data_access = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant_id", "name"],
+                condition=Q(deleted_at__isnull=True),
+                name="unique_active_staff_access_preset_name",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class Dimension(models.Model):
     code = models.CharField(max_length=50, unique=True)
     name = models.CharField(max_length=255, unique=True)
