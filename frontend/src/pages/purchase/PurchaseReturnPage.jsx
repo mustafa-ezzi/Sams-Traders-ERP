@@ -439,7 +439,7 @@ const PurchaseReturnPage = () => {
                     <FormInput
                       type="number"
                       min="0"
-                      step="0.01"
+                      step="0.0001"
                       max={line.maxReturnQuantity}
                       value={line.returnQuantity}
                       onChange={(e) => handleLineChange(index, e.target.value)}

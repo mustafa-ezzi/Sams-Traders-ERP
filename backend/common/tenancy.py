@@ -30,8 +30,13 @@ def get_shared_tenant_filter(request):
 def shared_master_exists(model, request, pk):
     if not pk:
         return False
-    return model.objects.filter(
+    queryset = model.objects.filter(
         id=pk,
         tenant_id__in=get_shared_tenant_ids(request),
         deleted_at__isnull=True,
-    ).exists()
+    )
+    if getattr(model, "__name__", "") in {"Customer", "Supplier"}:
+        from accounts.access_control import filter_parties_for_user
+
+        queryset = filter_parties_for_user(queryset, request.user)
+    return queryset.exists()

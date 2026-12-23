@@ -385,8 +385,8 @@ const SalesBankReceiptPage = () => {
             <FormInput
               label="Total *"
               type="number"
-              min="0.01"
-              step="0.01"
+              min="0.0001"
+              step="0.0001"
               required
               value={form.amount}
               onChange={(e) => handleChange("amount", e.target.value)}

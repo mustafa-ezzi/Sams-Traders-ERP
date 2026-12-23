@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatDecimal } from "../../../utils/format";
 
-export const AMOUNT_EPS = 0.01;
+export const AMOUNT_EPS = 0.0001;
 
 export const toNumber = (value) => {
   const parsedValue = Number(value);

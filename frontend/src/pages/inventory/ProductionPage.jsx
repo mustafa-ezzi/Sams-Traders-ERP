@@ -290,7 +290,7 @@ const ProductionPage = () => {
             label="How many finished goods do you want to make?"
             required
             type="number"
-            step="0.01"
+            step="0.0001"
             placeholder="Enter quantity to manufacture"
             error={form.formState.errors.quantity?.message}
             {...form.register("quantity")}

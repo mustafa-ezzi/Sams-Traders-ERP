@@ -142,7 +142,7 @@ class SalesInvoiceViewSet(AuditedModelMixin, viewsets.ModelViewSet):
                         filter=Q(lines__deleted_at__isnull=True),
                     ),
                     Value(0),
-                    output_field=DecimalField(max_digits=14, decimal_places=2),
+                    output_field=DecimalField(max_digits=16, decimal_places=4),
                 ),
                 _profit=Coalesce(
                     Sum(
@@ -150,23 +150,23 @@ class SalesInvoiceViewSet(AuditedModelMixin, viewsets.ModelViewSet):
                         filter=Q(lines__deleted_at__isnull=True),
                     ),
                     Value(0),
-                    output_field=DecimalField(max_digits=14, decimal_places=2),
+                    output_field=DecimalField(max_digits=16, decimal_places=4),
                 ),
                 _returned_amount=Coalesce(
                     Subquery(returned_amount_subquery),
                     Value(0),
-                    output_field=DecimalField(max_digits=12, decimal_places=2),
+                    output_field=DecimalField(max_digits=14, decimal_places=4),
                 ),
                 _received_amount=Coalesce(
                     Subquery(received_amount_subquery),
                     Value(0),
-                    output_field=DecimalField(max_digits=12, decimal_places=2),
+                    output_field=DecimalField(max_digits=14, decimal_places=4),
                 ),
             )
             .annotate(
                 _balance_amount=ExpressionWrapper(
                     F("net_amount") - F("_returned_amount") - F("_received_amount"),
-                    output_field=DecimalField(max_digits=12, decimal_places=2),
+                    output_field=DecimalField(max_digits=14, decimal_places=4),
                 )
             )
         )
@@ -768,7 +768,7 @@ class SalesBankReceiptViewSet(AuditedModelMixin, viewsets.ModelViewSet):
                         filter=active_lines,
                     ),
                     Value(0),
-                    output_field=DecimalField(max_digits=12, decimal_places=2),
+                    output_field=DecimalField(max_digits=14, decimal_places=4),
                 ),
                 _customer_name=Min(
                     "lines__customer__business_name",
@@ -1371,9 +1371,8 @@ class SalesmanCommissionPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet)
     @action(detail=False, methods=["post"], url_path="generate-from-report")
     def generate_from_report(self, request):
         """
-        Create one salesman commission voucher for pending commission in the
-        selected dimension (and optional report period).
-        One active voucher per salesman per dimension per date.
+        Create one salesman commission voucher for the selected pending
+        commission types in this dimension (and optional report period).
         """
         salesman_id = request.data.get("salesman_id")
         voucher_date = request.data.get("date")
@@ -1391,79 +1390,91 @@ class SalesmanCommissionPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet)
         if not tenant_id:
             raise ValidationError({"tenant_id": "Dimension is required."})
 
-        existing = SalesmanCommissionPayment.objects.filter(
-            tenant_id=tenant_id,
-            salesman_id=salesman_id,
-            date=voucher_date,
-            deleted_at__isnull=True,
-        ).first()
-        if existing:
+        def _as_bool(value, default=True):
+            if value is None:
+                return default
+            if isinstance(value, bool):
+                return value
+            return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+        include_invoice_commission = _as_bool(
+            request.data.get("include_invoice_commission"),
+            True,
+        )
+        include_opening_balance = _as_bool(
+            request.data.get("include_opening_balance"),
+            True,
+        )
+        if not include_invoice_commission and not include_opening_balance:
             raise ValidationError(
                 {
-                    "date": (
-                        f"Voucher {existing.voucher_number} already exists for this salesman "
-                        f"on {voucher_date} in this dimension. "
-                        "Only one voucher per salesman per dimension per day is allowed."
+                    "detail": (
+                        "Select invoice commission, opening balance commission, or both."
                     )
                 }
             )
 
-        # Ensure serializer create/uniqueness use this dimension.
+        # Ensure serializer create uses this dimension.
         request.tenant_id = tenant_id
         request.user.tenant_id = tenant_id
 
-        invoices = self._pending_commission_invoices(
-            request,
-            salesman_id,
-            tenant_id=tenant_id,
-            from_date=from_date,
-            to_date=to_date,
-            invoice_ids=invoice_ids,
-            order_by=("date", "created_at"),
-        )
-
         lines = []
         skipped = []
-        for invoice in invoices:
-            financials = get_salesman_commission_financials(
-                invoice,
-                salesman_id=salesman_id,
+        if include_invoice_commission:
+            invoices = self._pending_commission_invoices(
+                request,
+                salesman_id,
+                tenant_id=tenant_id,
+                from_date=from_date,
+                to_date=to_date,
+                invoice_ids=invoice_ids,
+                order_by=("date", "created_at"),
+            )
+            for invoice in invoices:
+                financials = get_salesman_commission_financials(
+                    invoice,
+                    salesman_id=salesman_id,
+                    tenant_id=tenant_id,
+                    from_date=from_date,
+                    to_date=to_date,
+                )
+                pending = financials["pending_amount"]
+                if pending <= Decimal("0.00"):
+                    skipped.append(
+                        {
+                            "invoice_id": str(invoice.id),
+                            "invoice_number": invoice.invoice_number,
+                            "reason": "No pending commission",
+                        }
+                    )
+                    continue
+                lines.append(
+                    {
+                        "sales_invoice_id": str(invoice.id),
+                        "amount": str(pending),
+                    }
+                )
+
+        opening_balance = {
+            "pending_amount": Decimal("0.00"),
+            "lines": [],
+        }
+        opening_lines = []
+        if include_opening_balance:
+            opening_balance = get_salesman_opening_balance_commission_financials(
+                salesman_id,
                 tenant_id=tenant_id,
                 from_date=from_date,
                 to_date=to_date,
             )
-            pending = financials["pending_amount"]
-            if pending <= Decimal("0.00"):
-                skipped.append(
+            for opening_line in opening_balance["lines"]:
+                opening_lines.append(
                     {
-                        "invoice_id": str(invoice.id),
-                        "invoice_number": invoice.invoice_number,
-                        "reason": "No pending commission",
+                        "receipt_line_id": opening_line["id"],
+                        "amount": opening_line["pending_amount"],
                     }
                 )
-                continue
-            lines.append(
-                {
-                    "sales_invoice_id": str(invoice.id),
-                    "amount": str(pending),
-                }
-            )
-
-        opening_balance = get_salesman_opening_balance_commission_financials(
-            salesman_id,
-            tenant_id=tenant_id,
-            from_date=from_date,
-            to_date=to_date,
-        )
-        opening_lines = []
-        for opening_line in opening_balance["lines"]:
-            opening_lines.append(
-                {
-                    "receipt_line_id": opening_line["id"],
-                    "amount": opening_line["pending_amount"],
-                }
-            )
-        lines.extend(opening_lines)
+            lines.extend(opening_lines)
 
         if not lines:
             if skipped:

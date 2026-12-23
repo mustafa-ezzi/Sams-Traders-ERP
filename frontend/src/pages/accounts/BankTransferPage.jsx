@@ -294,7 +294,7 @@ const BankTransferPage = () => {
               label="Amount *"
               type="number"
               min="0"
-              step="0.01"
+              step="0.0001"
               required
               value={form.amount}
               onChange={(event) => handleChange("amount", event.target.value)}

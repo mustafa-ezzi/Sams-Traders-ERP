@@ -394,8 +394,8 @@ const CreateUpdateSalesOrder = () => {
                     </select>
                     <FormInput
                       type="number"
-                      min="0.01"
-                      step="0.01"
+                      min="0.0001"
+                      step="0.0001"
                       value={line.quantity}
                       onChange={(e) =>
                         handleLineChange(index, "quantity", e.target.value)
@@ -410,7 +410,7 @@ const CreateUpdateSalesOrder = () => {
                     <FormInput
                       type="number"
                       min="0"
-                      step="0.01"
+                      step="0.0001"
                       value={line.rate}
                       onChange={(e) =>
                         handleLineChange(index, "rate", e.target.value)
@@ -422,7 +422,7 @@ const CreateUpdateSalesOrder = () => {
                     <FormInput
                       type="number"
                       min="0"
-                      step="0.01"
+                      step="0.0001"
                       value={line.discount}
                       onChange={(e) =>
                         handleLineChange(index, "discount", e.target.value)
@@ -451,7 +451,7 @@ const CreateUpdateSalesOrder = () => {
               <FormInput
                 type="number"
                 min="0"
-                step="0.01"
+                step="0.0001"
                 value={form.orderDiscount}
                 onChange={(e) => handleChange("orderDiscount", e.target.value)}
               />

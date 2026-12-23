@@ -209,7 +209,7 @@ const PartyOpeningBalanceModal = ({
           <FormInput
             label="Opening Amount"
             type="number"
-            step="0.01"
+            step="0.0001"
             required
             placeholder="0.00"
             value={amount}

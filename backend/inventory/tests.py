@@ -25,8 +25,10 @@ from inventory.serializers import (
 from inventory.views import (
     BrandViewSet,
     CategoryViewSet,
+    CustomerViewSet,
     ProductViewSet,
     RawMaterialViewSet,
+    SupplierViewSet,
     UnitViewSet,
 )
 from purchase.models import PurchaseInvoice, PurchaseInvoiceLine
@@ -1008,3 +1010,170 @@ class RawMaterialDropdownOptionsTests(TestCase):
         )
         self.assertFalse(serializer.is_valid())
         self.assertIn("tenant_id", serializer.errors)
+
+
+class PartyCreatorVisibilityTests(TestCase):
+    def setUp(self):
+        self.tenant_id = "SAMS_TRADERS"
+        self.admin = User.objects.create_user(
+            username="party-admin",
+            password="secret",
+            tenant_id=self.tenant_id,
+        )
+        self.staff = User.objects.create_user(
+            username="party-staff",
+            password="secret",
+            tenant_id=self.tenant_id,
+            parent_user=self.admin,
+            ui_permissions=["customers", "suppliers"],
+        )
+        self.other_staff = User.objects.create_user(
+            username="party-staff-other",
+            password="secret",
+            tenant_id=self.tenant_id,
+            parent_user=self.admin,
+            ui_permissions=["customers", "suppliers"],
+        )
+        dimension, _ = Dimension.objects.update_or_create(
+            code=self.tenant_id,
+            defaults={"name": "Sams Traders", "is_active": True},
+        )
+        self.admin.allowed_dimensions.add(dimension)
+        self.staff.allowed_dimensions.add(dimension)
+        self.other_staff.allowed_dimensions.add(dimension)
+        self.factory = APIRequestFactory()
+        assets = Account.objects.create(
+            tenant_id=self.tenant_id,
+            code="1000",
+            name="Assets",
+            account_group=Account.AccountGroup.ASSET,
+            account_nature=Account.AccountNature.DEBIT,
+            level=1,
+            is_postable=False,
+            is_active=True,
+            sort_order=0,
+        )
+        Account.objects.create(
+            tenant_id=self.tenant_id,
+            code="1140",
+            name="A/c Receivables",
+            parent=assets,
+            account_group=Account.AccountGroup.ASSET,
+            account_type=Account.AccountType.RECEIVABLE,
+            account_nature=Account.AccountNature.DEBIT,
+            level=2,
+            is_postable=True,
+            is_active=True,
+            sort_order=0,
+        )
+
+        self.admin_customer = Customer.objects.create(
+            tenant_id=self.tenant_id,
+            name="Admin Customer",
+            business_name="Admin Customer",
+            address="Admin Address",
+            created_by=self.admin,
+        )
+        self.staff_customer = Customer.objects.create(
+            tenant_id=self.tenant_id,
+            name="Mustafa",
+            business_name="Mustafa",
+            address="Staff Address",
+            created_by=self.staff,
+        )
+        self.admin_supplier = Supplier.objects.create(
+            tenant_id=self.tenant_id,
+            name="Admin Supplier",
+            business_name="Admin Supplier",
+            address="Admin Address",
+            created_by=self.admin,
+        )
+        self.staff_supplier = Supplier.objects.create(
+            tenant_id=self.tenant_id,
+            name="Mustafa Traders",
+            business_name="Mustafa Traders",
+            address="Staff Address",
+            created_by=self.staff,
+        )
+
+    def _list_ids(self, viewset, user, path):
+        request = self.factory.get(path)
+        force_authenticate(request, user=user)
+        request.tenant_id = self.tenant_id
+        request.tenant_ids = [self.tenant_id]
+        response = viewset.as_view({"get": "list"})(request)
+        self.assertEqual(response.status_code, 200)
+        items = response.data.get("data", response.data)
+        return {str(item["id"]) for item in items}
+
+    def _option_ids(self, viewset, user, path):
+        request = self.factory.get(path)
+        force_authenticate(request, user=user)
+        request.tenant_id = self.tenant_id
+        request.tenant_ids = [self.tenant_id]
+        response = viewset.as_view({"get": "dropdown_options"})(request)
+        self.assertEqual(response.status_code, 200)
+        return {str(item["id"]) for item in response.data.get("data", [])}
+
+    def test_staff_sees_only_own_customers_and_suppliers(self):
+        customer_ids = self._list_ids(
+            CustomerViewSet, self.staff, "/inventory/customers/"
+        )
+        supplier_ids = self._list_ids(
+            SupplierViewSet, self.staff, "/inventory/suppliers/"
+        )
+        self.assertEqual(customer_ids, {str(self.staff_customer.id)})
+        self.assertEqual(supplier_ids, {str(self.staff_supplier.id)})
+
+        customer_option_ids = self._option_ids(
+            CustomerViewSet, self.staff, "/inventory/customers/options/"
+        )
+        supplier_option_ids = self._option_ids(
+            SupplierViewSet, self.staff, "/inventory/suppliers/options/"
+        )
+        self.assertEqual(customer_option_ids, {str(self.staff_customer.id)})
+        self.assertEqual(supplier_option_ids, {str(self.staff_supplier.id)})
+
+    def test_admin_sees_every_customer_and_supplier(self):
+        customer_ids = self._list_ids(
+            CustomerViewSet, self.admin, "/inventory/customers/"
+        )
+        supplier_ids = self._list_ids(
+            SupplierViewSet, self.admin, "/inventory/suppliers/"
+        )
+        self.assertEqual(
+            customer_ids,
+            {str(self.admin_customer.id), str(self.staff_customer.id)},
+        )
+        self.assertEqual(
+            supplier_ids,
+            {str(self.admin_supplier.id), str(self.staff_supplier.id)},
+        )
+
+    def test_other_staff_cannot_see_someone_elses_parties(self):
+        customer_ids = self._list_ids(
+            CustomerViewSet, self.other_staff, "/inventory/customers/"
+        )
+        supplier_ids = self._list_ids(
+            SupplierViewSet, self.other_staff, "/inventory/suppliers/"
+        )
+        self.assertEqual(customer_ids, set())
+        self.assertEqual(supplier_ids, set())
+
+    def test_staff_create_sets_created_by(self):
+        request = self.factory.post(
+            "/inventory/customers/",
+            {
+                "name": "New Party",
+                "business_name": "New Party",
+                "address": "New Address",
+            },
+            format="json",
+        )
+        force_authenticate(request, user=self.staff)
+        request.tenant_id = self.tenant_id
+        request.tenant_ids = [self.tenant_id]
+        response = CustomerViewSet.as_view({"post": "create"})(request)
+        self.assertEqual(response.status_code, 201)
+        created = Customer.objects.get(business_name="New Party")
+        self.assertEqual(created.created_by_id, self.staff.id)

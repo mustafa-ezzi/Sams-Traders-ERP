@@ -587,8 +587,8 @@ const CreateUpdateExpense = () => {
                       <td className="px-3 py-3 min-w-[140px]">
                         <input
                           type="number"
-                          min="0.01"
-                          step="0.01"
+                          min="0.0001"
+                          step="0.0001"
                           className={`${
                             errors.amount
                               ? selectErrorClassName

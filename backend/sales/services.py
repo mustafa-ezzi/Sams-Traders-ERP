@@ -13,10 +13,15 @@ from sales.models import (
 )
 
 
+FOUR_PLACES = Decimal("0.0001")
 TWO_PLACES = Decimal("0.01")
 
 
 def quantize_money(value):
+    return Decimal(value).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
+
+
+def quantize_percent(value):
     return Decimal(value).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
 
 

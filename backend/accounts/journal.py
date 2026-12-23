@@ -24,7 +24,7 @@ from purchase.models import PurchaseBankPayment, PurchaseInvoice, PurchaseReturn
 from sales.models import SalesBankReceipt, SalesInvoice, SalesReturn
 
 
-MONEY = Decimal("0.01")
+MONEY = Decimal("0.0001")
 
 
 def quantize_money(value):

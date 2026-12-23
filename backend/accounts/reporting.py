@@ -10,7 +10,7 @@ from sales.models import SalesBankReceiptLine
 
 
 def _money(value):
-    return Decimal(value or 0).quantize(Decimal("0.01"))
+    return Decimal(value or 0).quantize(Decimal("0.0001"))
 
 
 def _accounts_for_balance_reports(tenant_ids, as_of_date=None):

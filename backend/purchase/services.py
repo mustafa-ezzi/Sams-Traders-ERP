@@ -6,11 +6,11 @@ from inventory.models import PartyOpeningBalance, ProductStock
 from purchase.models import PurchaseBankPaymentLine, PurchaseReturnLine
 
 
-TWO_PLACES = Decimal("0.01")
+FOUR_PLACES = Decimal("0.0001")
 
 
 def quantize_money(value):
-    return Decimal(value).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    return Decimal(value).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
 
 
 def get_purchase_return_line_metrics(

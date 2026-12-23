@@ -115,18 +115,18 @@ class PurchaseInvoiceViewSet(AuditedModelMixin, viewsets.ModelViewSet):
                 _returned_amount=Coalesce(
                     Subquery(returned_amount_subquery),
                     Value(0),
-                    output_field=DecimalField(max_digits=12, decimal_places=2),
+                    output_field=DecimalField(max_digits=14, decimal_places=4),
                 ),
                 _paid_amount=Coalesce(
                     Subquery(paid_amount_subquery),
                     Value(0),
-                    output_field=DecimalField(max_digits=12, decimal_places=2),
+                    output_field=DecimalField(max_digits=14, decimal_places=4),
                 ),
             )
             .annotate(
                 _balance_amount=ExpressionWrapper(
                     F("net_amount") - F("_returned_amount") - F("_paid_amount"),
-                    output_field=DecimalField(max_digits=12, decimal_places=2),
+                    output_field=DecimalField(max_digits=14, decimal_places=4),
                 )
             )
         )

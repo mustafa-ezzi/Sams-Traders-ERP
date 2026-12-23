@@ -66,7 +66,7 @@ const extractErrorMessage = (error) => {
   return "Something went wrong";
 };
 
-const AMOUNT_EPS = 0.01;
+const AMOUNT_EPS = 0.0001;
 
 /** Parse YYYY-MM-DD (or ISO prefix) as local calendar date (no UTC shift). */
 const parseDateOnly = (value) => {
@@ -780,8 +780,8 @@ const PurchaseInvoicePage = () => {
                     {/* Qty */}
                     <FormInput
                       type="number"
-                      min="0.01"
-                      step="0.01"
+                      min="0.0001"
+                      step="0.0001"
                       placeholder="0"
                       value={line.quantity}
                       onChange={(e) =>
@@ -798,8 +798,8 @@ const PurchaseInvoicePage = () => {
                     <FormInput
                       type="number"
                       min="0"
-                      step="0.01"
-                      placeholder="0.00"
+                      step="0.0001"
+                      placeholder="0.0000"
                       value={line.rate}
                       onChange={(e) =>
                         handleLineChange(index, "rate", e.target.value)
@@ -815,8 +815,8 @@ const PurchaseInvoicePage = () => {
                     <FormInput
                       type="number"
                       min="0"
-                      step="0.01"
-                      placeholder="0.00"
+                      step="0.0001"
+                      placeholder="0.0000"
                       value={line.discount}
                       onChange={(e) =>
                         handleLineChange(index, "discount", e.target.value)
@@ -855,7 +855,7 @@ const PurchaseInvoicePage = () => {
                 <FormInput
                   type="number"
                   min="0"
-                  step="0.01"
+                  step="0.0001"
                   value={form.invoiceDiscount}
                   onChange={(e) =>
                     handleChange("invoiceDiscount", e.target.value)

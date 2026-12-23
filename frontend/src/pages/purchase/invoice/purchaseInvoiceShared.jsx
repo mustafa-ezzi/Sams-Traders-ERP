@@ -49,7 +49,7 @@ export const extractErrorMessage = (error) => {
   }
   return "Something went wrong";
 };
-export const AMOUNT_EPS = 0.01;
+export const AMOUNT_EPS = 0.0001;
 export const parseDateOnly = (value) => {
   if (value == null || value === "") return null;
   const s = String(value).slice(0, 10);

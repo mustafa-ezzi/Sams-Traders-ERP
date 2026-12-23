@@ -318,8 +318,8 @@ class JournalLine(BaseModel):
         on_delete=models.PROTECT,
         related_name="journal_lines",
     )
-    debit = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    credit = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    debit = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    credit = models.DecimalField(max_digits=14, decimal_places=4, default=0)
     line_description = models.TextField(blank=True, default="")
     people_type = models.CharField(max_length=20, blank=True, default="")
     people_name = models.CharField(max_length=255, blank=True, default="")
@@ -334,7 +334,7 @@ class JournalLine(BaseModel):
 class Expense(BaseModel):
     expense_number = models.CharField(max_length=50)
     date = models.DateField()
-    amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
     remarks = models.TextField(blank=True, default="")
 
     class Meta:
@@ -388,7 +388,7 @@ class ExpenseLine(BaseModel):
         related_name="expense_entries",
     )
     description = models.CharField(max_length=255, blank=True, default="")
-    amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     class Meta:
         ordering = ["created_at"]
@@ -410,7 +410,7 @@ class BankTransfer(BaseModel):
         on_delete=models.PROTECT,
         related_name="incoming_bank_transfers",
     )
-    amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
     remarks = models.TextField(blank=True, default="")
 
     class Meta:
@@ -430,7 +430,7 @@ class BankTransfer(BaseModel):
 class JournalVoucher(BaseModel):
     voucher_number = models.CharField(max_length=50)
     date = models.DateField()
-    amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
     remarks = models.TextField(blank=True, default="")
 
     class Meta:
@@ -458,8 +458,8 @@ class JournalVoucherLine(BaseModel):
         on_delete=models.PROTECT,
         related_name="journal_voucher_lines",
     )
-    debit = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    credit = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    debit = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    credit = models.DecimalField(max_digits=14, decimal_places=4, default=0)
     description = models.CharField(max_length=255, blank=True, default="")
     people_type = models.CharField(max_length=20, blank=True, default="")
     people_name = models.CharField(max_length=255, blank=True, default="")

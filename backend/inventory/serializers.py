@@ -8,6 +8,7 @@ from accounts.dimensions import (
     ensure_account_in_dimension,
     get_user_active_dimension_codes,
 )
+from accounts.access_control import user_can_access_party
 from common.tenancy import get_shared_tenant_ids, shared_master_exists
 from inventory.party_accounts import assign_default_party_account
 from accounts.journal import sync_party_opening_balance_journal
@@ -88,7 +89,7 @@ class RawMaterialDropdownOptionSerializer(serializers.Serializer):
         source="purchase_unit_id", required=False, allow_null=True
     )
     purchase_price = serializers.DecimalField(
-        max_digits=12, decimal_places=2, required=False, allow_null=True
+        max_digits=14, decimal_places=4, required=False, allow_null=True
     )
     quantity = serializers.SerializerMethodField()
 
@@ -103,7 +104,7 @@ class RawMaterialDropdownOptionSerializer(serializers.Serializer):
     def get_quantity(self, obj):
         value = getattr(obj, "quantity", None)
         if value is None:
-            return "0.00"
+            return "0.0000"
         return str(value)
 
 
@@ -118,14 +119,14 @@ class ProductDropdownOptionSerializer(serializers.Serializer):
     unit = serializers.UUIDField(source="unit_id", allow_null=True, required=False)
     unit_name = serializers.SerializerMethodField()
     confirmed_unit_cost = serializers.DecimalField(
-        max_digits=12, decimal_places=2, required=False, allow_null=True
+        max_digits=14, decimal_places=4, required=False, allow_null=True
     )
     average_cost = serializers.SerializerMethodField()
     net_amount = serializers.DecimalField(
-        max_digits=12, decimal_places=2, required=False, allow_null=True
+        max_digits=14, decimal_places=4, required=False, allow_null=True
     )
     quantity = serializers.DecimalField(
-        max_digits=12, decimal_places=2, required=False, allow_null=True
+        max_digits=14, decimal_places=4, required=False, allow_null=True
     )
 
     def get_brand_name(self, obj):
@@ -139,7 +140,7 @@ class ProductDropdownOptionSerializer(serializers.Serializer):
     def get_average_cost(self, obj):
         value = getattr(obj, "_average_cost", None)
         if value is None:
-            return "0.00"
+            return "0.0000"
         return str(value)
 
 
@@ -612,12 +613,12 @@ class ProductMaterialSerializer(serializers.ModelSerializer):
         else:
             raise serializers.ValidationError({"component_type": "Invalid component type."})
 
-        data["amount"] = round(quantity * rate, 2)
+        data["amount"] = quantize_money(Decimal(str(quantity or 0)) * Decimal(str(rate or 0)))
         return data
 
 
 class ProductSerializer(InjectRequestTenantMixin, serializers.ModelSerializer):
-    quantity = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    quantity = serializers.DecimalField(max_digits=14, decimal_places=4, read_only=True)
     materials = ProductMaterialSerializer(many=True, required=False)
     tenant_name = serializers.SerializerMethodField()
     average_cost = serializers.SerializerMethodField()
@@ -1063,12 +1064,12 @@ class ProductSerializer(InjectRequestTenantMixin, serializers.ModelSerializer):
                 str(product.confirmed_unit_cost or 0)
             )
             product.confirmed_unit_cost = final_cost
-            product.net_amount = round(final_cost, 2)
+            product.net_amount = quantize_money(final_cost)
         elif product.product_type == "FINISHED_GOOD":
             product.confirmed_unit_cost = Decimal(str(product.direct_price or 0))
-            product.net_amount = round(Decimal(str(product.direct_price or 0)), 2)
+            product.net_amount = quantize_money(product.direct_price or 0)
         else:
-            product.net_amount = round(component_total, 2)
+            product.net_amount = quantize_money(component_total)
         product.save()
 
         return product
@@ -1152,12 +1153,12 @@ class ProductSerializer(InjectRequestTenantMixin, serializers.ModelSerializer):
                 str(instance.confirmed_unit_cost or 0)
             )
             instance.confirmed_unit_cost = final_cost
-            instance.net_amount = round(final_cost, 2)
+            instance.net_amount = quantize_money(final_cost)
         elif instance.product_type == "FINISHED_GOOD":
             instance.confirmed_unit_cost = Decimal(str(instance.direct_price or 0))
-            instance.net_amount = round(Decimal(str(instance.direct_price or 0)), 2)
+            instance.net_amount = quantize_money(instance.direct_price or 0)
         else:
-            instance.net_amount = round(component_total, 2)
+            instance.net_amount = quantize_money(component_total)
         instance.save()
         return instance
 
@@ -1418,7 +1419,7 @@ class RawMaterialSerializer(InjectRequestTenantMixin, serializers.ModelSerialize
 
 
 class RawMaterialDetailedSerializer(serializers.ModelSerializer):
-    quantity = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    quantity = serializers.DecimalField(max_digits=14, decimal_places=4, read_only=True)
     unit_name = serializers.ReadOnlyField()
     brand_name = serializers.ReadOnlyField()
     category_name = serializers.ReadOnlyField()
@@ -1457,7 +1458,7 @@ class OpeningStockSerializer(serializers.ModelSerializer):
     warehouse_id = serializers.UUIDField(write_only=True)
     raw_material = RawMaterialDetailedSerializer(read_only=True)
     raw_material_id = serializers.UUIDField(write_only=True)
-    quantity = serializers.DecimalField(max_digits=12, decimal_places=2)
+    quantity = serializers.DecimalField(max_digits=14, decimal_places=4)
     previous_availability = serializers.SerializerMethodField()
     current_availability = serializers.SerializerMethodField()
     available_quantity = serializers.SerializerMethodField()
@@ -1766,7 +1767,7 @@ class PartyOpeningBalanceSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def _quantize_amount(self, value):
-        return Decimal(str(value or 0)).quantize(Decimal("0.01"))
+        return Decimal(str(value or 0)).quantize(Decimal("0.0001"))
 
     def validate_amount(self, value):
         amount = self._quantize_amount(value)
@@ -1810,6 +1811,8 @@ class PartyOpeningBalanceSerializer(serializers.ModelSerializer):
                 )
             except Customer.DoesNotExist:
                 raise serializers.ValidationError({"customer_id": "Customer not found."})
+            if not user_can_access_party(request.user, customer):
+                raise serializers.ValidationError({"customer_id": "Customer not found."})
             attrs["customer"] = customer
             attrs["supplier"] = None
             attrs["_tenant_id"] = target_tenant_id
@@ -1842,6 +1845,8 @@ class PartyOpeningBalanceSerializer(serializers.ModelSerializer):
                     deleted_at__isnull=True,
                 )
             except Supplier.DoesNotExist:
+                raise serializers.ValidationError({"supplier_id": "Supplier not found."})
+            if not user_can_access_party(request.user, supplier):
                 raise serializers.ValidationError({"supplier_id": "Supplier not found."})
             attrs["supplier"] = supplier
             attrs["customer"] = None
@@ -1898,8 +1903,8 @@ class PartyOpeningBalanceSerializer(serializers.ModelSerializer):
 
 def compute_rate_list_prices(cost, percentage, discount_percent):
     cost = quantize_money(cost)
-    percentage = quantize_money(percentage)
-    discount_percent = quantize_money(discount_percent)
+    percentage = Decimal(str(percentage or 0)).quantize(Decimal("0.01"))
+    discount_percent = Decimal(str(discount_percent or 0)).quantize(Decimal("0.01"))
     trade_price = quantize_money(cost * (Decimal("1") + (percentage / Decimal("100"))))
     selling_price = quantize_money(
         trade_price * (Decimal("1") - (discount_percent / Decimal("100")))

@@ -317,7 +317,7 @@ const CreateUpdateSalesBankReceipt = () => {
           line.salesmanId || null,
         tenant_id: line.tenantId,
         bank_account_id: line.bankAccountId,
-        amount: String(toNumber(line.amount).toFixed(2)),
+        amount: String(toNumber(line.amount).toFixed(4)),
       })),
     };
 
@@ -646,7 +646,7 @@ const CreateUpdateSalesBankReceipt = () => {
                     <td className="px-3 py-3 min-w-[110px]">
                       <FormInput
                         type="number"
-                        step="0.01"
+                        step="0.0001"
                         min="0"
                         value={line.amount}
                         onChange={(e) =>

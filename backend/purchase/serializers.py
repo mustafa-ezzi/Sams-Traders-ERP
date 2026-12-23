@@ -362,13 +362,13 @@ class PurchaseReturnInvoiceLinePreviewSerializer(serializers.Serializer):
     purchase_invoice_line_id = serializers.UUIDField()
     product_id = serializers.UUIDField()
     product_name = serializers.CharField()
-    purchased_quantity = serializers.DecimalField(max_digits=12, decimal_places=2)
-    sold_quantity = serializers.DecimalField(max_digits=12, decimal_places=2)
-    return_quantity = serializers.DecimalField(max_digits=12, decimal_places=2)
+    purchased_quantity = serializers.DecimalField(max_digits=14, decimal_places=4)
+    sold_quantity = serializers.DecimalField(max_digits=14, decimal_places=4)
+    return_quantity = serializers.DecimalField(max_digits=14, decimal_places=4)
     unit = serializers.CharField()
-    rate = serializers.DecimalField(max_digits=12, decimal_places=2)
-    amount = serializers.DecimalField(max_digits=12, decimal_places=2)
-    max_return_quantity = serializers.DecimalField(max_digits=12, decimal_places=2)
+    rate = serializers.DecimalField(max_digits=14, decimal_places=4)
+    amount = serializers.DecimalField(max_digits=14, decimal_places=4)
+    max_return_quantity = serializers.DecimalField(max_digits=14, decimal_places=4)
 
 
 class PurchaseReturnLineSerializer(serializers.ModelSerializer):
@@ -677,7 +677,7 @@ class PurchaseBankPaymentLineSerializer(serializers.Serializer):
         required=False,
         allow_null=True,
     )
-    amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+    amount = serializers.DecimalField(max_digits=14, decimal_places=4)
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

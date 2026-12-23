@@ -509,7 +509,7 @@ const CreateUpdateProduct = () => {
                 label="Per Piece Price"
                 required
                 type="number"
-                step="0.01"
+                step="0.0001"
                 error={form.formState.errors.directPrice?.message}
                 {...form.register("directPrice")}
               />
@@ -871,7 +871,7 @@ const CreateUpdateProduct = () => {
                           </label>{" "}
                           <input
                             type="number"
-                            step="0.01"
+                            step="0.0001"
                             min="0"
                             className={selectClassName}
                             placeholder="0.00"
@@ -948,7 +948,7 @@ const CreateUpdateProduct = () => {
                         label="Moulding Charges"
                         required
                         type="number"
-                        step="0.01"
+                        step="0.0001"
                         error={form.formState.errors.mouldingCharges?.message}
                         {...form.register("mouldingCharges")}
                       />{" "}
@@ -956,7 +956,7 @@ const CreateUpdateProduct = () => {
                         label="Labour Charges"
                         required
                         type="number"
-                        step="0.01"
+                        step="0.0001"
                         error={form.formState.errors.labourCharges?.message}
                         {...form.register("labourCharges")}
                       />{" "}
@@ -964,7 +964,7 @@ const CreateUpdateProduct = () => {
                         label="Packaging Charges"
                         required
                         type="number"
-                        step="0.01"
+                        step="0.0001"
                         error={form.formState.errors.packagingCharges?.message}
                         {...form.register("packagingCharges")}
                       />{" "}
@@ -992,7 +992,7 @@ const CreateUpdateProduct = () => {
                           label="Confirmed Unit Cost"
                           required
                           type="number"
-                          step="0.01"
+                          step="0.0001"
                           error={
                             form.formState.errors.confirmedUnitCost?.message
                           }

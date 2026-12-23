@@ -107,7 +107,7 @@ const CreateUpdateJournalVoucher = () => {
     [lines],
   );
   const difference = useMemo(
-    () => Math.round((totalDebit - totalCredit) * 100) / 100,
+    () => Math.round((totalDebit - totalCredit) * 10000) / 10000,
     [totalDebit, totalCredit],
   );
   const isBalanced = Math.abs(difference) < 0.005;
@@ -615,7 +615,7 @@ const CreateUpdateJournalVoucher = () => {
                         <input
                           type="number"
                           min="0"
-                          step="0.01"
+                          step="0.0001"
                           className={`${
                             errors.amount || errors.debit
                               ? selectErrorClassName
@@ -633,7 +633,7 @@ const CreateUpdateJournalVoucher = () => {
                         <input
                           type="number"
                           min="0"
-                          step="0.01"
+                          step="0.0001"
                           className={`${
                             errors.amount || errors.credit
                               ? selectErrorClassName

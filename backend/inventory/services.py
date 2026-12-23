@@ -6,7 +6,7 @@ from django.utils.timezone import now
 from inventory.models import ProductCostHistory, ProductCostState, ProductStock, Production, Stock
 
 
-MONEY = Decimal("0.01")
+MONEY = Decimal("0.0001")
 COST = Decimal("0.0001")
 
 

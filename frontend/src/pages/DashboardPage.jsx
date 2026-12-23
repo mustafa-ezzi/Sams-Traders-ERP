@@ -569,7 +569,7 @@ const WelcomeBanner = ({
 };
 
 /* ─── helpers for merging two dimension dashboards ─────────── */
-const addNum = (a, b) => (Number(a || 0) + Number(b || 0)).toFixed(2);
+const addNum = (a, b) => (Number(a || 0) + Number(b || 0)).toFixed(4);
 
 const mergeKpis = (a, b) => {
   if (!b) return a;

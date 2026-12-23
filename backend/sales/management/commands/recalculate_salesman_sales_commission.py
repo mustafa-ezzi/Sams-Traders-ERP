@@ -5,7 +5,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from sales.models import SalesInvoice
-from sales.services import quantize_money
+from sales.services import quantize_money, quantize_percent
 
 
 class Command(BaseCommand):
@@ -64,7 +64,7 @@ class Command(BaseCommand):
         changes = []
         for invoice in invoices.iterator(chunk_size=200):
             salesman = invoice.salesman
-            rate = quantize_money(salesman.commission_on_sales or 0)
+            rate = quantize_percent(salesman.commission_on_sales or 0)
             if rate <= 0:
                 amount = Decimal("0.00")
             else:
@@ -72,7 +72,7 @@ class Command(BaseCommand):
                     (quantize_money(invoice.net_amount or 0) * rate) / Decimal("100")
                 )
 
-            old_rate = quantize_money(invoice.salesman_commission_rate or 0)
+            old_rate = quantize_percent(invoice.salesman_commission_rate or 0)
             old_amount = quantize_money(invoice.salesman_commission_amount or 0)
             if old_rate == rate and old_amount == amount:
                 continue

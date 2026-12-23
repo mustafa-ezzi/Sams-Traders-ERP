@@ -14,7 +14,10 @@ from django.db.models.functions import Coalesce
 from openpyxl import Workbook
 from rest_framework.decorators import action
 from accounts.journal import delete_journal_entry
-from accounts.access_control import filter_queryset_by_allowed_salesmen
+from accounts.access_control import (
+    filter_parties_for_user,
+    filter_queryset_by_allowed_salesmen,
+)
 from accounts.audit_mixin import AuditedModelMixin
 from accounts.models import Dimension, JournalEntry
 from .models import (
@@ -310,7 +313,7 @@ class RawMaterialViewSet(UnpaginatedOptionsMixin, ModelViewSet):
                     ),
                 ),
                 Value(0),
-                output_field=DecimalField(max_digits=12, decimal_places=2),
+                output_field=DecimalField(max_digits=14, decimal_places=4),
             )
         )
 
@@ -493,7 +496,7 @@ class ProductViewSet(UnpaginatedOptionsMixin, viewsets.ModelViewSet):
             quantity=Coalesce(
                 Subquery(quantity_subquery),
                 Value(0),
-                output_field=DecimalField(max_digits=12, decimal_places=2),
+                output_field=DecimalField(max_digits=14, decimal_places=4),
             ),
             _material_count=Coalesce(
                 Subquery(material_count_subquery),
@@ -503,7 +506,7 @@ class ProductViewSet(UnpaginatedOptionsMixin, viewsets.ModelViewSet):
             _material_cost=Coalesce(
                 Subquery(material_cost_subquery),
                 Value(0),
-                output_field=DecimalField(max_digits=12, decimal_places=2),
+                output_field=DecimalField(max_digits=14, decimal_places=4),
             ),
             _average_cost=Coalesce(
                 Subquery(average_cost_subquery),
@@ -513,7 +516,7 @@ class ProductViewSet(UnpaginatedOptionsMixin, viewsets.ModelViewSet):
             _stock_value=Coalesce(
                 Subquery(stock_value_subquery),
                 Value(0),
-                output_field=DecimalField(max_digits=14, decimal_places=2),
+                output_field=DecimalField(max_digits=16, decimal_places=4),
             ),
         )
         return qs
@@ -1205,7 +1208,7 @@ class ProductionViewSet(viewsets.ModelViewSet):
                     "required_quantity": round(required_qty, 4),
                     "available_quantity": round(Decimal(str(current_stock)), 4),
                     "rate": material.rate,
-                    "amount": round(Decimal(str(material.amount or 0)) * quantity_decimal, 2),
+                    "amount": round(Decimal(str(material.amount or 0)) * quantity_decimal, 4),
                 }
             )
 
@@ -1233,18 +1236,18 @@ class ProductionViewSet(viewsets.ModelViewSet):
                         if inventory_account
                         else ""
                     ),
-                    "current_finished_stock": round(Decimal(str(current_finished_stock)), 2),
-                    "projected_finished_stock": round(projected_finished_stock, 2),
+                    "current_finished_stock": round(Decimal(str(current_finished_stock)), 4),
+                    "projected_finished_stock": round(projected_finished_stock, 4),
                     "cost_breakdown": {
-                        "raw_material_cost": round(raw_material_cost, 2),
-                        "moulding_charges": round(Decimal(str(product.moulding_charges or 0)), 2),
-                        "labour_charges": round(Decimal(str(product.labour_charges or 0)), 2),
-                        "packaging_cost": round(Decimal(str(product.packaging_cost or 0)), 2),
-                        "confirmed_unit_cost": round(Decimal(str(product.confirmed_unit_cost or 0)), 2),
+                        "raw_material_cost": round(raw_material_cost, 4),
+                        "moulding_charges": round(Decimal(str(product.moulding_charges or 0)), 4),
+                        "labour_charges": round(Decimal(str(product.labour_charges or 0)), 4),
+                        "packaging_cost": round(Decimal(str(product.packaging_cost or 0)), 4),
+                        "confirmed_unit_cost": round(Decimal(str(product.confirmed_unit_cost or 0)), 4),
                     },
-                    "cost_per_unit": round(unit_cost, 2),
+                    "cost_per_unit": round(unit_cost, 4),
                     "production_quantity": quantity_decimal,
-                    "total_value": round(total_value, 2),
+                    "total_value": round(total_value, 4),
                     "material_requirements": rows,
                 }
             }
@@ -1353,10 +1356,11 @@ class SharedPartyViewSet(BasePartyViewSet):
         tenant_id = getattr(self.request, "tenant_id", None) or self.request.user.tenant_id
         if tenant_id and tenant_id not in tenant_ids:
             tenant_ids.append(tenant_id)
-        return self.party_model.objects.filter(
+        queryset = self.party_model.objects.filter(
             tenant_id__in=tenant_ids,
             deleted_at__isnull=True,
         )
+        return filter_parties_for_user(queryset, self.request.user)
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
@@ -1378,7 +1382,7 @@ class SharedPartyViewSet(BasePartyViewSet):
 
     def perform_create(self, serializer):
         tenant_id = getattr(self.request, "tenant_id", None) or self.request.user.tenant_id
-        serializer.save(tenant_id=tenant_id)
+        serializer.save(tenant_id=tenant_id, created_by=self.request.user)
 
     def perform_update(self, serializer):
         serializer.save()
@@ -1449,6 +1453,12 @@ class PartyOpeningBalanceViewSet(AuditedModelMixin, SharedMasterViewSet):
         ).strip()
         if dimension_code and dimension_code.upper() not in {"BOTH", "ALL"}:
             queryset = queryset.filter(tenant_id=dimension_code)
+
+        user = self.request.user
+        if getattr(user, "parent_user_id", None):
+            queryset = queryset.filter(
+                Q(customer__created_by_id=user.id) | Q(supplier__created_by_id=user.id)
+            )
 
         return queryset.order_by("-date", "-created_at")
 

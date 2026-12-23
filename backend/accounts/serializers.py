@@ -826,7 +826,7 @@ class ExpenseLineSerializer(serializers.Serializer):
         max_length=255,
         default="",
     )
-    amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+    amount = serializers.DecimalField(max_digits=14, decimal_places=4)
 
     def get_dimension_name(self, obj):
         dimension = Dimension.objects.filter(code=obj.tenant_id).first()
@@ -1288,8 +1288,8 @@ class JournalVoucherLineSerializer(serializers.Serializer):
     dimension_name = serializers.SerializerMethodField()
     account = AccountMiniSerializer(read_only=True, required=False)
     account_id = serializers.UUIDField(write_only=True)
-    debit = serializers.DecimalField(max_digits=12, decimal_places=2, default=0)
-    credit = serializers.DecimalField(max_digits=12, decimal_places=2, default=0)
+    debit = serializers.DecimalField(max_digits=14, decimal_places=4, default=0)
+    credit = serializers.DecimalField(max_digits=14, decimal_places=4, default=0)
     description = serializers.CharField(
         required=False,
         allow_blank=True,

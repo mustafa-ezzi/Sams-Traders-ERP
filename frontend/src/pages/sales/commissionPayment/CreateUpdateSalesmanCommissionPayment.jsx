@@ -512,8 +512,8 @@ const CreateUpdateSalesmanCommissionPayment = () => {
               <FormInput
                 label="Payment *"
                 type="number"
-                min="0.01"
-                step="0.01"
+                min="0.0001"
+                step="0.0001"
                 required
                 value={form.payment}
                 onChange={(e) => handleChange("payment", e.target.value)}

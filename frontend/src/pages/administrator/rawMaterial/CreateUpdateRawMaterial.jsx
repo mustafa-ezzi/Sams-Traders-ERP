@@ -337,7 +337,7 @@ const CreateUpdateRawMaterial = () => {
               <FormInput
                 label="Rate Per Purchase UOM"
                 type="number"
-                step="0.01"
+                step="0.0001"
                 error={form.formState.errors.purchase_price?.message}
                 {...form.register("purchase_price")}
               />{" "}

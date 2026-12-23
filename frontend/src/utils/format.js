@@ -1,11 +1,13 @@
+export const MONEY_DECIMALS = 4;
+
 export const formatDecimal = (value) => {
   const numberValue = Number(value);
 
   if (Number.isNaN(numberValue)) {
-    return "0.00";
+    return "0.0000";
   }
 
-  return numberValue.toFixed(2);
+  return numberValue.toFixed(MONEY_DECIMALS);
 };
 
 /** @deprecated Prefer invoiceDownloadFilename from InvoicePrintLayout */
@@ -22,17 +24,17 @@ export const salesInvoicePdfTitle = (invoiceNumber, businessName = "Invoice") =>
   return `${slug}-${seq}`;
 };
 
-/** e.g. 30000 -> "30,000.00", 300000 -> "300,000.00" */
+/** e.g. 30000 -> "30,000.0000", 300000 -> "300,000.0000" */
 export const formatMoney = (value) => {
   const numberValue = Number(value);
 
   if (Number.isNaN(numberValue)) {
-    return "0.00";
+    return "0.0000";
   }
 
   return numberValue.toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    minimumFractionDigits: MONEY_DECIMALS,
+    maximumFractionDigits: MONEY_DECIMALS,
   });
 };
 
@@ -113,23 +115,22 @@ const integerToWords = (n) => {
   return parts.join(" ").replace(/\s+/g, " ").trim();
 };
 
-/** e.g. 30000 -> "Rupees Thirty Thousand Only" */
+/** e.g. 30000.1234 -> "Rupees Thirty Thousand and 1234/10000 Only" */
 export const amountInWords = (value, currencyLabel = "Rupees") => {
   const numberValue = Number(value);
   if (Number.isNaN(numberValue)) {
     return `${currencyLabel} Zero Only`;
   }
 
-  const rounded = Math.round(numberValue * 100) / 100;
+  const rounded = Math.round(numberValue * 10000) / 10000;
   const whole = Math.floor(Math.abs(rounded));
-  const fraction = Math.round((Math.abs(rounded) - whole) * 100);
+  const fraction = Math.round((Math.abs(rounded) - whole) * 10000);
 
   let words = integerToWords(whole);
 
   if (fraction > 0) {
-    words = `${words} and ${integerToWords(fraction)} Paisa`;
+    words = `${words} and ${String(fraction).padStart(4, "0")}/10000`;
   }
 
   return `${currencyLabel} ${words} Only`;
 };
-

@@ -32,6 +32,7 @@ from sales.services import (
     get_opening_receipt_line_commission_financials,
     get_sales_return_line_metrics,
     quantize_money,
+    quantize_percent,
 )
 
 
@@ -293,7 +294,7 @@ class SalesInvoiceSerializer(serializers.ModelSerializer):
         if not salesman:
             return Decimal("0.00"), Decimal("0.00")
 
-        rate = quantize_money(salesman.commission_on_sales)
+        rate = quantize_percent(salesman.commission_on_sales)
         if rate <= 0:
             return rate, Decimal("0.00")
 
@@ -709,7 +710,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
         if not salesman:
             return Decimal("0.00"), Decimal("0.00")
 
-        rate = quantize_money(salesman.commission_on_sales)
+        rate = quantize_percent(salesman.commission_on_sales)
         if rate <= 0:
             return rate, Decimal("0.00")
 
@@ -811,12 +812,12 @@ class SalesReturnInvoiceLinePreviewSerializer(serializers.Serializer):
     sales_invoice_line_id = serializers.UUIDField()
     product_id = serializers.UUIDField()
     product_name = serializers.CharField()
-    sold_quantity = serializers.DecimalField(max_digits=12, decimal_places=2)
-    return_quantity = serializers.DecimalField(max_digits=12, decimal_places=2)
+    sold_quantity = serializers.DecimalField(max_digits=14, decimal_places=4)
+    return_quantity = serializers.DecimalField(max_digits=14, decimal_places=4)
     unit = serializers.CharField()
-    rate = serializers.DecimalField(max_digits=12, decimal_places=2)
-    amount = serializers.DecimalField(max_digits=12, decimal_places=2)
-    max_return_quantity = serializers.DecimalField(max_digits=12, decimal_places=2)
+    rate = serializers.DecimalField(max_digits=14, decimal_places=4)
+    amount = serializers.DecimalField(max_digits=14, decimal_places=4)
+    max_return_quantity = serializers.DecimalField(max_digits=14, decimal_places=4)
 
 
 class SalesReturnLineSerializer(serializers.ModelSerializer):
@@ -1132,7 +1133,7 @@ class SalesBankReceiptLineSerializer(serializers.Serializer):
     dimension_name = serializers.SerializerMethodField()
     bank_account = AccountMiniSerializer(read_only=True, required=False)
     bank_account_id = serializers.UUIDField(write_only=True)
-    amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+    amount = serializers.DecimalField(max_digits=14, decimal_places=4)
     recovery_commission_rate = serializers.DecimalField(
         max_digits=5,
         decimal_places=2,
@@ -1140,8 +1141,8 @@ class SalesBankReceiptLineSerializer(serializers.Serializer):
         required=False,
     )
     recovery_commission_amount = serializers.DecimalField(
-        max_digits=12,
-        decimal_places=2,
+        max_digits=14,
+        decimal_places=4,
         read_only=True,
         required=False,
     )
@@ -1584,7 +1585,7 @@ class SalesBankReceiptSerializer(serializers.ModelSerializer):
                     )
 
             recovery_rate = (
-                quantize_money(salesman.commission_on_recovery) if salesman else Decimal("0.00")
+                quantize_percent(salesman.commission_on_recovery) if salesman else Decimal("0.00")
             )
             recovery_amount = (
                 quantize_money((amount * recovery_rate) / Decimal("100"))
@@ -1696,7 +1697,7 @@ class SalesmanCommissionPaymentLineSerializer(serializers.Serializer):
     receipt_line_id = serializers.UUIDField(write_only=True, required=False)
     receipt_line = serializers.SerializerMethodField()
     line_kind = serializers.SerializerMethodField()
-    amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+    amount = serializers.DecimalField(max_digits=14, decimal_places=4)
 
     def get_line_kind(self, obj):
         if getattr(obj, "receipt_line_id", None):
@@ -1947,27 +1948,6 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
 
         return value
 
-    def _assert_unique_salesman_date(self, salesman_id, voucher_date, exclude_id=None):
-        request = self.context["request"]
-        tenant_id = getattr(request, "tenant_id", None) or request.user.tenant_id
-        queryset = SalesmanCommissionPayment.objects.filter(
-            tenant_id=tenant_id,
-            salesman_id=salesman_id,
-            date=voucher_date,
-            deleted_at__isnull=True,
-        )
-        if exclude_id:
-            queryset = queryset.exclude(id=exclude_id)
-        if queryset.exists():
-            raise serializers.ValidationError(
-                {
-                    "date": (
-                        "A commission voucher already exists for this salesman on this date. "
-                        "Only one voucher per salesman per day is allowed."
-                    )
-                }
-            )
-
     def validate(self, attrs):
         request = self.context["request"]
         salesman_id = attrs.get("salesman_id") or getattr(self.instance, "salesman_id", None)
@@ -1976,12 +1956,6 @@ class SalesmanCommissionPaymentSerializer(serializers.ModelSerializer):
             sales_invoice_id = self.instance.sales_invoice_id
         lines_data = attrs.get("lines")
         voucher_date = attrs.get("date") or getattr(self.instance, "date", None)
-
-        self._assert_unique_salesman_date(
-            salesman_id,
-            voucher_date,
-            exclude_id=self.instance.id if self.instance else None,
-        )
 
         payment_account_id = (
             attrs["payment_account_id"]

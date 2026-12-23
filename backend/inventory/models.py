@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 from common.models import BaseModel
 from accounts.models import Account
@@ -95,8 +96,8 @@ class RawMaterial(BaseModel):
         Unit, related_name="selling_units", on_delete=models.PROTECT
     )
 
-    purchase_price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    selling_price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    purchase_price = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    selling_price = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     # 🔥 accounting mapping (optional but useful)
     inventory_account = models.ForeignKey(
@@ -145,13 +146,13 @@ class Product(BaseModel):
     brand = models.ForeignKey(Brand, on_delete=models.PROTECT, null=True, blank=True)
     unit = models.ForeignKey(Unit, on_delete=models.PROTECT, null=True, blank=True)
 
-    packaging_cost = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    moulding_charges = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    labour_charges = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    direct_price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    packaging_cost = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    moulding_charges = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    labour_charges = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    direct_price = models.DecimalField(max_digits=14, decimal_places=4, default=0)
     use_calculated_cost = models.BooleanField(default=True)
-    confirmed_unit_cost = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    net_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    confirmed_unit_cost = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    net_amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     category = models.ForeignKey(Category, on_delete=models.PROTECT, null=True, blank=True)
 
@@ -217,8 +218,8 @@ class ProductMaterial(BaseModel):
     uom = models.ForeignKey(Unit, on_delete=models.PROTECT, null=True, blank=True)
 
     quantity = models.DecimalField(max_digits=12, decimal_places=4)
-    rate = models.DecimalField(max_digits=12, decimal_places=2)
-    amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    rate = models.DecimalField(max_digits=14, decimal_places=4)
+    amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     class Meta:
         ordering = ["created_at"]
@@ -239,6 +240,13 @@ class Customer(BaseModel):
     # 🔥 Receivable account
     account = models.ForeignKey(
         Account, on_delete=models.PROTECT, null=True, blank=True
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_customers",
     )
 
     class Meta:
@@ -266,6 +274,13 @@ class Supplier(BaseModel):
     # 🔥 Payable account
     account = models.ForeignKey(
         Account, on_delete=models.PROTECT, null=True, blank=True
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_suppliers",
     )
 
     class Meta:
@@ -330,7 +345,7 @@ class Stock(BaseModel):
     warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT)
     raw_material = models.ForeignKey(RawMaterial, on_delete=models.PROTECT)
 
-    quantity = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    quantity = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     class Meta:
         constraints = [
@@ -346,7 +361,7 @@ class ProductStock(BaseModel):
     warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT)
     product = models.ForeignKey(Product, on_delete=models.PROTECT)
 
-    quantity = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    quantity = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     class Meta:
         constraints = [
@@ -361,7 +376,7 @@ class ProductStock(BaseModel):
 class ProductCostState(BaseModel):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="cost_states")
     total_quantity = models.DecimalField(max_digits=14, decimal_places=4, default=0)
-    total_value = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    total_value = models.DecimalField(max_digits=16, decimal_places=4, default=0)
     average_cost = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     class Meta:
@@ -388,9 +403,9 @@ class ProductCostHistory(BaseModel):
     source_id = models.UUIDField()
     quantity = models.DecimalField(max_digits=14, decimal_places=4)
     unit_cost = models.DecimalField(max_digits=14, decimal_places=4)
-    total_cost = models.DecimalField(max_digits=14, decimal_places=2)
+    total_cost = models.DecimalField(max_digits=16, decimal_places=4)
     running_quantity = models.DecimalField(max_digits=14, decimal_places=4)
-    running_value = models.DecimalField(max_digits=14, decimal_places=2)
+    running_value = models.DecimalField(max_digits=16, decimal_places=4)
     average_cost_after = models.DecimalField(max_digits=14, decimal_places=4)
 
     class Meta:
@@ -410,7 +425,7 @@ class OpeningStock(BaseModel):
     warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT)
     raw_material = models.ForeignKey(RawMaterial, on_delete=models.PROTECT)
 
-    quantity = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    quantity = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     class Meta:
         constraints = [
@@ -428,7 +443,7 @@ class Production(BaseModel):
     warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT)
     product = models.ForeignKey(Product, on_delete=models.PROTECT)
 
-    quantity = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    quantity = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     class Meta:
         constraints = [
@@ -462,7 +477,7 @@ class PartyOpeningBalance(BaseModel):
         related_name="opening_balances",
     )
     date = models.DateField()
-    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    amount = models.DecimalField(max_digits=14, decimal_places=4)
     remarks = models.TextField(blank=True, default="")
 
     class Meta:
@@ -534,11 +549,11 @@ class RateListLine(BaseModel):
     uom_name = models.CharField(max_length=255, blank=True, default="")
     description = models.TextField(blank=True, default="")
 
-    cost = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    cost = models.DecimalField(max_digits=14, decimal_places=4, default=0)
     percentage = models.DecimalField(max_digits=8, decimal_places=2, default=0)
-    trade_price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    trade_price = models.DecimalField(max_digits=14, decimal_places=4, default=0)
     discount_percent = models.DecimalField(max_digits=8, decimal_places=2, default=0)
-    selling_price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    selling_price = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     include_in_print = models.BooleanField(default=True)
     sort_order = models.PositiveIntegerField(default=0)

@@ -252,7 +252,7 @@ const OpeningStockPage = () => {
             label="Quantity"
             required
             type="number"
-            step="0.01"
+            step="0.0001"
             error={form.formState.errors.quantity?.message}
             {...form.register("quantity")}
           />

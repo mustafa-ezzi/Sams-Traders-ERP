@@ -12,9 +12,9 @@ class PurchaseInvoice(BaseModel):
     supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name="purchase_invoices")
     warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="purchase_invoices")
     remarks = models.TextField(blank=True, default="")
-    invoice_discount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    gross_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    net_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    invoice_discount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    gross_amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    net_amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     class Meta:
         constraints = [
@@ -61,11 +61,11 @@ class PurchaseInvoiceLine(BaseModel):
         blank=True,
     )
     uom = models.ForeignKey(Unit, on_delete=models.PROTECT, null=True, blank=True)
-    quantity = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    rate = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    discount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    total_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    quantity = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    rate = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    discount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    total_amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     class Meta:
         ordering = ["created_at"]
@@ -89,7 +89,7 @@ class PurchaseReturn(BaseModel):
         related_name="returns",
     )
     remarks = models.TextField(blank=True, default="")
-    gross_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    gross_amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     class Meta:
         constraints = [
@@ -121,9 +121,9 @@ class PurchaseReturnLine(BaseModel):
         on_delete=models.PROTECT,
         related_name="purchase_return_lines",
     )
-    quantity = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    rate = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    quantity = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    rate = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     class Meta:
         ordering = ["created_at"]
@@ -140,7 +140,7 @@ class PurchaseBankPayment(BaseModel):
         on_delete=models.PROTECT,
         related_name="purchase_bank_payments",
     )
-    amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
     remarks = models.TextField(blank=True, default="")
 
     class Meta:
@@ -211,7 +211,7 @@ class PurchaseBankPaymentLine(BaseModel):
         blank=True,
         related_name="purchase_bank_payment_lines",
     )
-    amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
 
     class Meta:
         ordering = ["created_at"]

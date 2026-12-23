@@ -41,7 +41,7 @@ class Command(BaseCommand):
         for inv in qs:
             fin = get_sales_invoice_financials(inv)
             balance = fin["balance_amount"]
-            if balance <= Decimal("0.01"):
+            if balance <= Decimal("0.0001"):
                 continue
             if inv.due_date == tomorrow:
                 due_tomorrow.append((inv, fin))

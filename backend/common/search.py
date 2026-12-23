@@ -1,6 +1,9 @@
 from django.db.models import Q
 
-from accounts.access_control import filter_queryset_by_allowed_salesmen
+from accounts.access_control import (
+    filter_parties_for_user,
+    filter_queryset_by_allowed_salesmen,
+)
 from accounts.models import Account, BankTransfer, Expense
 from common.tenancy import get_request_tenant_ids, get_shared_tenant_ids
 from inventory.models import (
@@ -66,9 +69,12 @@ def search_app(request, query, limit=5):
     # Customers
     if _can_search(permission_keys, "customers"):
         rows = _limit_qs(
-            Customer.objects.filter(
-                tenant_id__in=shared_tenant_ids,
-                deleted_at__isnull=True,
+            filter_parties_for_user(
+                Customer.objects.filter(
+                    tenant_id__in=shared_tenant_ids,
+                    deleted_at__isnull=True,
+                ),
+                user,
             )
             .filter(
                 Q(name__icontains=query)
@@ -97,9 +103,12 @@ def search_app(request, query, limit=5):
     # Suppliers
     if _can_search(permission_keys, "suppliers"):
         rows = _limit_qs(
-            Supplier.objects.filter(
-                tenant_id__in=shared_tenant_ids,
-                deleted_at__isnull=True,
+            filter_parties_for_user(
+                Supplier.objects.filter(
+                    tenant_id__in=shared_tenant_ids,
+                    deleted_at__isnull=True,
+                ),
+                user,
             )
             .filter(
                 Q(name__icontains=query)

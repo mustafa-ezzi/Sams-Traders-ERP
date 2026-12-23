@@ -249,7 +249,7 @@ const CreateUpdatePurchaseBankPayment = () => {
           line.paymentAgainst === PAYMENT_AGAINST.OPENING_BALANCE
             ? line.partyOpeningBalanceId || null
             : null,
-        amount: toNumber(line.amount).toFixed(2),
+        amount: toNumber(line.amount).toFixed(4),
       })),
     };
 
@@ -451,7 +451,7 @@ const CreateUpdatePurchaseBankPayment = () => {
                     <td className="px-3 py-3 min-w-[120px]">
                       <FormInput
                         type="number"
-                        step="0.01"
+                        step="0.0001"
                         min="0"
                         value={line.amount}
                         onChange={(e) => updateLine(index, { amount: e.target.value })}

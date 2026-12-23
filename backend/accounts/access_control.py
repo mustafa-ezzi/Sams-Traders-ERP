@@ -26,6 +26,25 @@ def user_can_access_salesman(user, salesman_id):
     return str(salesman_id or "") in salesman_ids
 
 
+def is_tenant_staff_user(user):
+    return bool(getattr(user, "parent_user_id", None))
+
+
+def filter_parties_for_user(queryset, user):
+    """Staff only see customers/suppliers they created. Org admins see all."""
+    if not is_tenant_staff_user(user):
+        return queryset
+    return queryset.filter(created_by_id=user.id)
+
+
+def user_can_access_party(user, party):
+    if not party:
+        return False
+    if not is_tenant_staff_user(user):
+        return True
+    return str(getattr(party, "created_by_id", "") or "") == str(user.id)
+
+
 def make_document_access_permission(write_key):
     """
     Permission factory for sales/purchase document modules.

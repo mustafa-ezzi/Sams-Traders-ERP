@@ -1,7 +1,14 @@
-export const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
+export const roundMoney = (value) => Math.round((Number(value) || 0) * 10000) / 10000;
+
+const roundPercent = (value) => Math.round((Number(value) || 0) * 100) / 100;
 
 export const formatInputNumber = (value) => {
   const rounded = roundMoney(value);
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(4);
+};
+
+const formatPercentInput = (value) => {
+  const rounded = roundPercent(value);
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
 };
 
@@ -15,15 +22,15 @@ export const computeSellingPrice = (tradePrice, discountPercent) =>
 
 export const withComputedPrices = (line) => {
   const cost = roundMoney(line.cost);
-  const percentage = roundMoney(line.percentage);
-  const discountPercent = roundMoney(line.discountPercent);
+  const percentage = roundPercent(line.percentage);
+  const discountPercent = roundPercent(line.discountPercent);
   const tradePrice = computeTradePrice(cost, percentage);
   const sellingPrice = computeSellingPrice(tradePrice, discountPercent);
   return {
     ...line,
     cost: formatInputNumber(cost),
-    percentage: formatInputNumber(percentage),
-    discountPercent: formatInputNumber(discountPercent),
+    percentage: formatPercentInput(percentage),
+    discountPercent: formatPercentInput(discountPercent),
     tradePrice: formatInputNumber(tradePrice),
     sellingPrice: formatInputNumber(sellingPrice),
   };

@@ -41,13 +41,13 @@ const toNumber = (value) => {
 
 const toRateString = (value) => String(toNumber(value));
 
-const roundMoney = (value) => Math.round(toNumber(value) * 100) / 100;
+const roundMoney = (value) => Math.round(toNumber(value) * 10000) / 10000;
 
 const roundPercent = (value) => Math.round(toNumber(value) * 100) / 100;
 
 const formatInputNumber = (value) => {
   const rounded = roundMoney(value);
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(4);
 };
 
 const amountFromPercent = (baseAmount, percent) => {
@@ -737,8 +737,8 @@ const SalesInvoicePage = () => {
 
                     <FormInput
                       type="number"
-                      min="0.01"
-                      step="0.01"
+                      min="0.0001"
+                      step="0.0001"
                       placeholder="0"
                       value={line.quantity}
                       onChange={(e) =>
@@ -763,8 +763,8 @@ const SalesInvoicePage = () => {
                     <FormInput
                       type="number"
                       min="0"
-                      step="0.01"
-                      placeholder="0.00"
+                      step="0.0001"
+                      placeholder="0.0000"
                       value={line.rate}
                       onChange={(e) =>
                         handleLineChange(index, "rate", e.target.value)
@@ -794,8 +794,8 @@ const SalesInvoicePage = () => {
                     <FormInput
                       type="number"
                       min="0"
-                      step="0.01"
-                      placeholder="0.00"
+                      step="0.0001"
+                      placeholder="0.0000"
                       value={line.discount}
                       onChange={(e) =>
                         handleLineChange(index, "discount", e.target.value)
@@ -857,7 +857,7 @@ const SalesInvoicePage = () => {
                 <FormInput
                   type="number"
                   min="0"
-                  step="0.01"
+                  step="0.0001"
                   value={form.invoiceDiscount}
                   onChange={(e) =>
                     handleInvoiceDiscountAmount(e.target.value)

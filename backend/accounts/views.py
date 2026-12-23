@@ -127,6 +127,7 @@ from .journal import (
 from inventory.pagination import StandardResultsSetPagination
 from accounts.authentication import AdminJWTAuthentication
 from accounts.access_control import (
+    filter_parties_for_user,
     filter_queryset_by_allowed_salesmen,
     get_user_allowed_salesman_ids,
     user_can_access_salesman,
@@ -542,7 +543,7 @@ class AccountViewSet(ModelViewSet):
         return Response({"data": {"tenant_scope": tenant_scope, **payload}})
 
     def _money(self, value):
-        return Decimal(value or 0).quantize(Decimal("0.01"))
+        return Decimal(value or 0).quantize(Decimal("0.0001"))
 
     def _monthly_line_totals(self, line_queryset):
         totals = {}
@@ -1694,10 +1695,13 @@ class AccountViewSet(ModelViewSet):
             raise ValidationError({"date": "From date cannot be after to date."})
 
         tenant_ids = self._resolve_tenant_ids(tenant_scope)
-        if customer_id and not Customer.objects.filter(
-            id=customer_id,
-            tenant_id__in=tenant_ids,
-            deleted_at__isnull=True,
+        if customer_id and not filter_parties_for_user(
+            Customer.objects.filter(
+                id=customer_id,
+                tenant_id__in=tenant_ids,
+                deleted_at__isnull=True,
+            ),
+            request.user,
         ).exists():
             raise ValidationError({"customer_id": "Customer not found."})
         if product_id and not Product.objects.filter(
@@ -1898,8 +1902,14 @@ class AccountViewSet(ModelViewSet):
         )
         product_queryset = Product.objects.filter(tenant_id=tenant_id, deleted_at__isnull=True)
         raw_material_queryset = RawMaterial.objects.filter(tenant_id=tenant_id, deleted_at__isnull=True)
-        customer_queryset = Customer.objects.filter(tenant_id=tenant_id, deleted_at__isnull=True)
-        supplier_queryset = Supplier.objects.filter(tenant_id=tenant_id, deleted_at__isnull=True)
+        customer_queryset = filter_parties_for_user(
+            Customer.objects.filter(tenant_id=tenant_id, deleted_at__isnull=True),
+            request.user,
+        )
+        supplier_queryset = filter_parties_for_user(
+            Supplier.objects.filter(tenant_id=tenant_id, deleted_at__isnull=True),
+            request.user,
+        )
         warehouse_queryset = Warehouse.objects.filter(tenant_id=tenant_id, deleted_at__isnull=True)
         opening_stock_queryset = OpeningStock.objects.filter(tenant_id=tenant_id, deleted_at__isnull=True)
         stock_queryset = Stock.objects.filter(

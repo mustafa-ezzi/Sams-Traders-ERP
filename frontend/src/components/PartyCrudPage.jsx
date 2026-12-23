@@ -112,7 +112,7 @@ const PartyCrudPage = ({
   });
   const [loadingRecord, setLoadingRecord] = useState(false);
   const toast = useToast();
-  const { allowedDimensions } = useAuth();
+  const { allowedDimensions, isTenantChild } = useAuth();
 
   const editingId = isFormView ? routeId || "" : inlineEditingId;
   const singularTitle = title.endsWith("s") ? title.slice(0, -1) : title;
@@ -613,6 +613,11 @@ const PartyCrudPage = ({
                 <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
                   {title}
                 </h2>
+                {isTenantChild ? (
+                  <p className="mt-1 text-sm text-slate-500">
+                    You can see the {title.toLowerCase()} you created.
+                  </p>
+                ) : null}
               </div>
               <div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
                 <input
