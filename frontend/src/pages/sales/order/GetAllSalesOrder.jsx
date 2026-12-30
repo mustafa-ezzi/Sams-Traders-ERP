@@ -19,6 +19,7 @@ import { useToast } from "../../../context/ToastContext";
 import { useAuth } from "../../../context/AuthContext";
 import { canWriteModule } from "../../../utils/tenantAccess";
 import { formatDisplayDate } from "../invoice/salesInvoiceShared";
+import MobileDocumentCard from "../../../components/ui/MobileDocumentCard";
 
 const extractErrorMessage = (error) => {
   const data = error?.response?.data;
@@ -283,7 +284,63 @@ const GetAllSalesOrder = () => {
               : "No sales orders found yet."
           }
         >
-          <div className="overflow-hidden rounded-[24px] border border-slate-200 dark:border-slate-700">
+          <div className="space-y-3 md:hidden">
+            {records.map((record) => (
+              <MobileDocumentCard
+                key={record.id}
+                title={record.customer?.business_name}
+                number={record.order_number}
+                date={formatDisplayDate(record.date)}
+                address={record.customer?.address}
+                statusLabel={record.isInvoiced ? "Invoiced" : "Pending"}
+                statusClassName={
+                  record.isInvoiced
+                    ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                    : "bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300"
+                }
+                highlightClassName={!record.isInvoiced ? "order-pending-blink" : ""}
+                amounts={[
+                  { label: "Gross", value: formatDecimal(record.grossAmount) },
+                  {
+                    label: "Net",
+                    value: formatDecimal(record.netAmount),
+                    className: "text-blue-600 dark:text-blue-400",
+                  },
+                ]}
+                actions={
+                  <>
+                    <DimensionPrintButtons
+                      dimensions={printDimensions}
+                      recordId={record.id}
+                      disabled={printLoadingId === record.id}
+                      onPrint={handleOpenPrint}
+                    />
+                    {canWrite ? (
+                      <>
+                        <Button
+                          variant="secondary"
+                          disabled={record.isInvoiced}
+                          onClick={() =>
+                            navigate(`/sales-orders/${record.id}/edit`)
+                          }
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant="danger"
+                          disabled={record.isInvoiced}
+                          onClick={() => setDeleteId(record.id)}
+                        >
+                          Delete
+                        </Button>
+                      </>
+                    ) : null}
+                  </>
+                }
+              />
+            ))}
+          </div>
+          <div className="hidden overflow-hidden rounded-[24px] border border-slate-200 dark:border-slate-700 md:block">
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 text-sm">
                 <thead className="bg-slate-50 text-left text-xs font-bold uppercase tracking-[0.2em] text-slate-500 dark:bg-slate-900/60 dark:text-slate-400">

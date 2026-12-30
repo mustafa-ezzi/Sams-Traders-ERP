@@ -428,6 +428,20 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         order = serializer.save()
+        try:
+            from common.notifications import notify_sales_order_created
+            from sales.models import SalesOrder
+
+            order = (
+                SalesOrder.objects.select_related("customer", "salesman")
+                .filter(pk=order.pk)
+                .first()
+                or order
+            )
+            notify_sales_order_created(order, request.user)
+        except Exception:
+            # Order creation must succeed even if alerting fails.
+            pass
         response_serializer = self.get_serializer(order)
         return Response(
             {

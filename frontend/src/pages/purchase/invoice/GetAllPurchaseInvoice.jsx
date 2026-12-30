@@ -17,6 +17,7 @@ import { useAuth } from "../../../context/AuthContext";
 import { canWriteModule } from "../../../utils/tenantAccess";
 import IconButton from "../../../components/ui/IconButton";
 import DimensionPrintButtons from "../../../components/ui/DimensionPrintButtons";
+import MobileDocumentCard from "../../../components/ui/MobileDocumentCard";
 import PurchaseInvoicePrintModal from "../../../components/purchase/PurchaseInvoicePrintModal";
 import { dimensionToCompanyConfig } from "../../../utils/dimensionCompany";
 import {
@@ -259,7 +260,71 @@ const GetAllPurchaseInvoice = () => {
               </span>{" "}
             </p>
           ) : null}{" "}
-          <div className="overflow-hidden rounded-[24px] border border-slate-200 dark:border-slate-700">
+          <div className="space-y-3 md:hidden">
+            {records.map((record) => {
+              const status = getPaymentStatus(record);
+              const meta = statusMeta[status];
+              const alertRow = isDuePaymentAlertRow(record);
+              return (
+                <MobileDocumentCard
+                  key={record.id}
+                  title={record.supplier?.business_name}
+                  number={record.invoice_number}
+                  date={formatDisplayDate(record.date)}
+                  address={record.supplier?.address}
+                  statusLabel={meta?.label || status}
+                  statusClassName={meta?.iconWrap || ""}
+                  highlightClassName={alertRow ? "invoice-due-alert-row" : ""}
+                  amounts={[
+                    { label: "Gross", value: formatDecimal(record.grossAmount) },
+                    {
+                      label: "Paid",
+                      value: formatDecimal(record.paidAmount),
+                      className: "text-blue-600 dark:text-blue-400",
+                    },
+                    {
+                      label: "Balance",
+                      value: formatDecimal(record.balanceAmount),
+                      className: "text-amber-600",
+                    },
+                    {
+                      label: "Due",
+                      value: record.dueDate
+                        ? formatDisplayDate(record.dueDate)
+                        : "—",
+                    },
+                  ]}
+                  actions={
+                    <>
+                      <DimensionPrintButtons
+                        dimensions={printDimensions}
+                        recordId={record.id}
+                        disabled={printLoadingId === record.id}
+                        onPrint={handleOpenPrint}
+                      />
+                      {canWrite ? (
+                        <>
+                          <IconButton
+                            icon="edit"
+                            label="Edit invoice"
+                            onClick={() =>
+                              navigate(`/purchase-invoices/${record.id}/edit`)
+                            }
+                          />
+                          <IconButton
+                            icon="delete"
+                            label="Delete invoice"
+                            onClick={() => setDeleteId(record.id)}
+                          />
+                        </>
+                      ) : null}
+                    </>
+                  }
+                />
+              );
+            })}
+          </div>
+          <div className="hidden overflow-hidden rounded-[24px] border border-slate-200 dark:border-slate-700 md:block">
             {" "}
             <div className="overflow-x-auto">
               {" "}

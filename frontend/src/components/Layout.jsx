@@ -4,7 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import Button from "./ui/Button";
 import GlobalSearch from "./GlobalSearch";
-import InstallPrompt from "./InstallPrompt";
+import NotificationBell from "./NotificationBell";
 import dimensionService from "../api/services/dimensionService";
 import { childMaySeeNavPerm } from "../utils/tenantAccess";
 
@@ -1228,6 +1228,7 @@ const Layout = () => {
 
             {/* Right actions */}
             <div className="flex shrink-0 items-center gap-2">
+              <NotificationBell />
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -1269,8 +1270,6 @@ const Layout = () => {
           </p>
         </footer>
       </div>
-
-      <InstallPrompt />
     </div>
   );
 };

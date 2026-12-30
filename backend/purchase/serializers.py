@@ -28,6 +28,7 @@ from purchase.services import (
 class SupplierMiniSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     business_name = serializers.CharField()
+    address = serializers.CharField(required=False, allow_blank=True)
 
 
 class WarehouseMiniSerializer(serializers.Serializer):

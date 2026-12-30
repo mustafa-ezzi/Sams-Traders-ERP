@@ -20,6 +20,8 @@ import { useToast } from "../../../context/ToastContext";
 import { useAuth } from "../../../context/AuthContext";
 import { canWriteModule } from "../../../utils/tenantAccess";
 import IconButton from "../../../components/ui/IconButton";
+import MobileDocumentCard from "../../../components/ui/MobileDocumentCard";
+import { getReceiptStatus, statusMeta } from "./salesInvoiceShared";
 
 const extractErrorMessage = (error) => {
   const data = error?.response?.data;
@@ -241,7 +243,64 @@ const GetAllSalesInvoice = () => {
           emptyMessage="No sales invoices found yet."
         >
           {" "}
-          <div className="overflow-hidden rounded-[24px] border border-slate-200 dark:border-slate-700">
+          <div className="space-y-3 md:hidden">
+            {records.map((record) => {
+              const status = getReceiptStatus(record);
+              const meta = statusMeta[status];
+              return (
+                <MobileDocumentCard
+                  key={record.id}
+                  title={record.customer?.business_name}
+                  number={record.invoice_number}
+                  date={formatDisplayDate(record.date)}
+                  address={record.customer?.address}
+                  statusLabel={meta?.label || status}
+                  statusClassName={meta?.iconWrap || ""}
+                  amounts={[
+                    { label: "Gross", value: formatDecimal(record.grossAmount) },
+                    {
+                      label: "Net",
+                      value: formatDecimal(record.netAmount),
+                      className: "text-blue-600 dark:text-blue-400",
+                    },
+                    {
+                      label: "Balance",
+                      value: formatDecimal(record.balanceAmount),
+                      className: "text-amber-600",
+                    },
+                    { label: "COGS", value: formatDecimal(record.costTotal) },
+                  ]}
+                  actions={
+                    <>
+                      <DimensionPrintButtons
+                        dimensions={printDimensions}
+                        recordId={record.id}
+                        disabled={printLoadingId === record.id}
+                        onPrint={handleOpenPrint}
+                      />
+                      {canWrite ? (
+                        <>
+                          <IconButton
+                            icon="edit"
+                            label="Edit invoice"
+                            onClick={() =>
+                              navigate(`/sales-invoices/${record.id}/edit`)
+                            }
+                          />
+                          <IconButton
+                            icon="delete"
+                            label="Delete invoice"
+                            onClick={() => setDeleteId(record.id)}
+                          />
+                        </>
+                      ) : null}
+                    </>
+                  }
+                />
+              );
+            })}
+          </div>
+          <div className="hidden overflow-hidden rounded-[24px] border border-slate-200 dark:border-slate-700 md:block">
             {" "}
             <div className="overflow-x-auto">
               {" "}
