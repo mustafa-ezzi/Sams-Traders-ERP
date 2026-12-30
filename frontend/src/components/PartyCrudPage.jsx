@@ -15,11 +15,17 @@ import dimensionService from "../api/services/dimensionService";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import partyOpeningBalanceService from "../api/services/partyOpeningBalanceService";
+import accountService from "../api/services/accountService";
 import PartyOpeningBalanceModal from "./parties/PartyOpeningBalanceModal";
 import { formatAccountLabel } from "../utils/accounts";
-import { formatMoney } from "../utils/format";
+import { formatMoney, formatDecimal } from "../utils/format";
 import { buildListOrdering } from "../utils/listOrdering";
 import { usePersistedListState } from "../hooks/usePersistedListState";
+import {
+  documentTypePath,
+  ReportLink,
+  sourceDocumentPath,
+} from "../pages/reports/shared/reportLinks";
 
 const schema = z.object({
   name: z.string().trim().min(1, "Name is required"),
@@ -111,18 +117,15 @@ const PartyCrudPage = ({
     direction: "desc",
   });
   const [loadingRecord, setLoadingRecord] = useState(false);
+  const [selectedParty, setSelectedParty] = useState(null);
+  const [partyLedger, setPartyLedger] = useState(null);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [ledgerError, setLedgerError] = useState("");
   const toast = useToast();
   const { allowedDimensions, isTenantChild } = useAuth();
 
   const editingId = isFormView ? routeId || "" : inlineEditingId;
   const singularTitle = title.endsWith("s") ? title.slice(0, -1) : title;
-  const accountMap = useMemo(
-    () =>
-      Object.fromEntries(
-        accountOptions.map((account) => [account.id, account]),
-      ),
-    [accountOptions],
-  );
 
   const form = useForm({
     resolver: zodResolver(schema),
@@ -172,9 +175,14 @@ const PartyCrudPage = ({
         search: nextSearch,
         ordering: buildListOrdering(nextSortConfig, partyOrderingFields),
       });
-      setRecords(response.data || []);
+      const nextRecords = response.data || [];
+      setRecords(nextRecords);
       setTotal(response.total || 0);
       setPage(response.page || nextPage);
+      setSelectedParty((current) => {
+        if (!current) return current;
+        return nextRecords.find((item) => item.id === current.id) || current;
+      });
     } catch (loadError) {
       setError(
         loadError?.response?.data?.message ||
@@ -415,6 +423,10 @@ const PartyCrudPage = ({
     try {
       await service.remove(recordId);
       toast.success(`${singularTitle} deleted`);
+      if (selectedParty?.id === recordId) {
+        setSelectedParty(null);
+        setPartyLedger(null);
+      }
       await loadRecords();
     } catch (deleteError) {
       const message = deleteError?.response?.data?.message || "Delete failed";
@@ -422,6 +434,32 @@ const PartyCrudPage = ({
       toast.error(message);
     }
   };
+
+  const openPartyLedger = async (record) => {
+    if (!partyType || !record?.id) return;
+    setSelectedParty(record);
+    setLedgerLoading(true);
+    setLedgerError("");
+    try {
+      const response = await accountService.getPartyLedgerReport({
+        partner_type: partyType,
+        partner_id: record.id,
+      });
+      setPartyLedger(response);
+    } catch (ledgerLoadError) {
+      const message =
+        ledgerLoadError?.response?.data?.message ||
+        `Failed to load ${singularTitle.toLowerCase()} ledger`;
+      setLedgerError(message);
+      setPartyLedger(null);
+      toast.error(message);
+    } finally {
+      setLedgerLoading(false);
+    }
+  };
+
+  const partyDisplayName = (record) =>
+    record?.business_name || record?.name || singularTitle;
 
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const openingTotalPages = Math.max(1, Math.ceil(openingTotal / openingLimit));
@@ -440,6 +478,10 @@ const PartyCrudPage = ({
       toast.success(response.message || "Opening account saved");
     }
     await loadOpeningBalances();
+    await loadRecords();
+    if (selectedParty?.id) {
+      await openPartyLedger(selectedParty);
+    }
   };
 
   const handleDeleteOpening = async (openingId) => {
@@ -447,6 +489,10 @@ const PartyCrudPage = ({
       const response = await partyOpeningBalanceService.remove(openingId);
       toast.success(response.message || "Opening account deleted");
       await loadOpeningBalances();
+      await loadRecords();
+      if (selectedParty?.id) {
+        await openPartyLedger(selectedParty);
+      }
     } catch (deleteError) {
       toast.error(
         deleteError?.response?.data?.message || "Failed to delete opening account",
@@ -659,121 +705,218 @@ const PartyCrudPage = ({
             </div>
           </Card>
 
-          <StateView
-            loading={loading}
-            error={error}
-            isEmpty={!loading && !error && records.length === 0}
-            emptyMessage={`No ${title.toLowerCase()} found`}
-          >
-            <Card className="overflow-hidden p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[1080px] text-sm">
-                  <thead className="bg-[linear-gradient(180deg,#edf4ff,#e1ebff)] text-left">
-                    <tr>
-                      {[
-                        ["Name", "name"],
-                        ["Business Name", "businessName"],
-                        ["Email", "email"],
-                        ["Phone", "phone"],
-                        ["Account", "account"],
-                        ["Address", "address"],
-                      ].map(([label, key]) => (
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(280px,0.42fr)_minmax(0,1fr)]">
+            <StateView
+              loading={loading}
+              error={error}
+              isEmpty={!loading && !error && records.length === 0}
+              emptyMessage={`No ${title.toLowerCase()} found`}
+            >
+              <Card className="overflow-hidden p-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-[linear-gradient(180deg,#edf4ff,#e1ebff)] text-left">
+                      <tr>
                         <SortableHeader
-                          key={key}
                           className="px-5 py-4 font-bold text-slate-700"
-                          label={label}
-                          sortKey={key}
+                          label={singularTitle}
+                          sortKey="businessName"
                           sortConfig={sortConfig}
                           onSort={handleSort}
                         />
-                      ))}
-                      <th className="px-5 py-4 text-right font-bold text-slate-700">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {records.map((record) => (
-                      <tr
-                        key={record.id}
-                        className="border-t border-slate-100 bg-white/80 transition hover:bg-blue-50/50"
-                      >
-                        <td className="px-5 py-4 font-medium text-slate-700">
-                          {record.name}
-                        </td>
-                        <td className="px-5 py-4 text-slate-600">
-                          {record.business_name}
-                        </td>
-                        <td className="px-5 py-4 text-slate-600">
-                          {record.email || "-"}
-                        </td>
-                        <td className="px-5 py-4 text-slate-600">
-                          {record.phone_number}
-                        </td>
-                        <td className="px-5 py-4 text-slate-600">
-                          {record.account && accountMap[record.account]
-                            ? formatAccountLabel(accountMap[record.account]).trim()
-                            : "-"}
-                        </td>
-                        <td className="px-5 py-4 text-slate-600">
-                          {record.address}
-                        </td>
-                        <td className="px-5 py-4 text-right">
-                          <div className="flex justify-end gap-2">
-                            <IconButton
-                              icon="edit"
-                              label={`Edit ${singularTitle}`}
-                              onClick={() => onEdit(record.id)}
-                            />
-                            <IconButton
-                              icon="delete"
-                              label={`Delete ${singularTitle}`}
-                              onClick={() => setDeleteId(record.id)}
-                            />
-                          </div>
-                        </td>
+                        <th className="px-5 py-4 text-right font-bold text-slate-700">
+                          Balance
+                        </th>
+                        <th className="px-5 py-4 text-right font-bold text-slate-700">
+                          Actions
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-4 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-                <span className="text-center sm:text-left">
-                  {total} total records
-                </span>
-                <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-end">
-                  <PageSizeSelect
-                    value={limit}
-                    onChange={(nextLimit) => {
-                      setLimit(nextLimit);
-                      loadRecords(1, search, nextLimit);
-                    }}
-                    disabled={loading}
-                  />
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => loadRecords(page - 1, search)}
-                  >
-                    Prev
-                  </Button>
-                  <span className="font-semibold text-slate-700">
-                    Page {page} / {totalPages}
-                  </span>
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    disabled={page >= totalPages}
-                    onClick={() => loadRecords(page + 1, search)}
-                  >
-                    Next
-                  </Button>
+                    </thead>
+                    <tbody>
+                      {records.map((record) => {
+                        const isSelected = selectedParty?.id === record.id;
+                        return (
+                          <tr
+                            key={record.id}
+                            className={`border-t border-slate-100 transition ${
+                              isSelected
+                                ? "bg-blue-50"
+                                : "bg-white/80 hover:bg-blue-50/50"
+                            }`}
+                          >
+                            <td className="px-5 py-4">
+                              <button
+                                type="button"
+                                className="text-left font-semibold text-blue-700 hover:underline"
+                                onClick={() => openPartyLedger(record)}
+                              >
+                                {partyDisplayName(record)}
+                              </button>
+                            </td>
+                            <td className="px-5 py-4 text-right font-semibold tabular-nums text-slate-900">
+                              {formatMoney(record.current_balance)}
+                            </td>
+                            <td className="px-5 py-4 text-right">
+                              <div className="flex justify-end gap-2">
+                                <IconButton
+                                  icon="edit"
+                                  label={`Edit ${singularTitle}`}
+                                  onClick={() => onEdit(record.id)}
+                                />
+                                <IconButton
+                                  icon="delete"
+                                  label={`Delete ${singularTitle}`}
+                                  onClick={() => setDeleteId(record.id)}
+                                />
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-              </div>
+
+                <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-4 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+                  <span className="text-center sm:text-left">
+                    {total} total records
+                  </span>
+                  <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-end">
+                    <PageSizeSelect
+                      value={limit}
+                      onChange={(nextLimit) => {
+                        setLimit(nextLimit);
+                        loadRecords(1, search, nextLimit);
+                      }}
+                      disabled={loading}
+                    />
+                    <Button
+                      variant="secondary"
+                      type="button"
+                      disabled={page <= 1}
+                      onClick={() => loadRecords(page - 1, search)}
+                    >
+                      Prev
+                    </Button>
+                    <span className="font-semibold text-slate-700">
+                      Page {page} / {totalPages}
+                    </span>
+                    <Button
+                      variant="secondary"
+                      type="button"
+                      disabled={page >= totalPages}
+                      onClick={() => loadRecords(page + 1, search)}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+            </StateView>
+
+            <Card className="space-y-4">
+              {selectedParty ? (
+                <>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                      <h3 className="text-lg font-bold text-slate-900">
+                        {partyDisplayName(selectedParty)} ledger
+                      </h3>
+                      <p className="mt-1 text-sm text-slate-500">
+                        Invoices, returns, payments, and the running balance for
+                        this {singularTitle.toLowerCase()}.
+                      </p>
+                    </div>
+                    <p className="text-lg font-extrabold tabular-nums text-slate-900">
+                      {formatMoney(
+                        partyLedger?.summary?.grand_total ??
+                          selectedParty.current_balance,
+                      )}
+                    </p>
+                  </div>
+                  {ledgerLoading ? (
+                    <p className="text-sm text-slate-500">Loading ledger…</p>
+                  ) : ledgerError ? (
+                    <p className="text-sm text-rose-600">{ledgerError}</p>
+                  ) : (partyLedger?.rows || []).length ? (
+                    <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                      <table className="min-w-full text-sm">
+                        <thead className="bg-slate-50 text-left text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
+                          <tr>
+                            <th className="px-4 py-3">Document</th>
+                            <th className="px-4 py-3">Type</th>
+                            <th className="px-4 py-3">Date</th>
+                            <th className="px-4 py-3">Remarks</th>
+                            <th className="px-4 py-3 text-right">Debit</th>
+                            <th className="px-4 py-3 text-right">Credit</th>
+                            <th className="px-4 py-3 text-right">Balance</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(partyLedger.rows || []).map((row, index) => (
+                            <tr
+                              key={`${row.id}-${row.date}-${index}`}
+                              className="border-t border-slate-100"
+                            >
+                              <td className="px-4 py-3 font-semibold text-blue-700">
+                                <ReportLink
+                                  to={
+                                    sourceDocumentPath(
+                                      row.source_type,
+                                      row.source_id,
+                                    ) ||
+                                    documentTypePath(
+                                      row.document_type,
+                                      row.source_id,
+                                    )
+                                  }
+                                  title="Open document"
+                                >
+                                  {row.id}
+                                </ReportLink>
+                              </td>
+                              <td className="px-4 py-3 text-slate-600">
+                                {row.document_type}
+                              </td>
+                              <td className="px-4 py-3 text-slate-600">
+                                {row.date}
+                              </td>
+                              <td className="px-4 py-3 text-slate-600">
+                                {row.remarks || "-"}
+                              </td>
+                              <td className="px-4 py-3 text-right font-semibold text-rose-700">
+                                {formatDecimal(row.debit)}
+                              </td>
+                              <td className="px-4 py-3 text-right font-semibold text-emerald-700">
+                                {formatDecimal(row.credit)}
+                              </td>
+                              <td className="px-4 py-3 text-right font-bold text-slate-900">
+                                {formatDecimal(row.balance)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500">
+                      No ledger activity found for this {singularTitle.toLowerCase()}.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <div className="py-10 text-center">
+                  <h3 className="text-lg font-bold text-slate-900">
+                    {singularTitle} ledger
+                  </h3>
+                  <p className="mt-2 text-sm text-slate-500">
+                    Click a {singularTitle.toLowerCase()} name to view its
+                    ledger beside this list.
+                  </p>
+                </div>
+              )}
             </Card>
-          </StateView>
+          </div>
 
           {partyType ? (
             <Card className="space-y-4">

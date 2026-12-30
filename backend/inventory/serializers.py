@@ -1957,9 +1957,14 @@ class RateListLineSerializer(serializers.ModelSerializer):
         ).first()
         if not product:
             raise serializers.ValidationError("Product not found")
-        if product.product_type not in {"FINISHED_GOOD", "READY_MADE"}:
+        if product.product_type not in {
+            "FINISHED_GOOD",
+            "READY_MADE",
+            "ASSEMBLY_PRODUCT",
+            "MANUFACTURED",
+        }:
             raise serializers.ValidationError(
-                "Only finished goods can be added to a rate list."
+                "Only finished goods and assembly products can be added to a rate list."
             )
         return value
 

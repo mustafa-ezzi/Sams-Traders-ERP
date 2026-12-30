@@ -38,6 +38,7 @@ from accounts.reporting import (
     build_profit_and_loss_report,
     build_inventory_stock_report,
     build_item_ledger_report,
+    build_inventory_ledger_report,
     build_receivable_aging_report,
     build_sales_report,
     build_salesman_performance_report,
@@ -1823,6 +1824,51 @@ class AccountViewSet(ModelViewSet):
         if not payload:
             raise ValidationError({"item_id": "Item was not found in the selected dimension."})
 
+        return Response(
+            {
+                "data": {
+                    "tenant_scope": tenant_scope,
+                    **payload,
+                }
+            }
+        )
+
+    @action(detail=False, methods=["get"], url_path="inventory-ledger-report")
+    def inventory_ledger_report(self, request):
+        tenant_scope = request.query_params.get("tenant_scope") or request.user.tenant_id
+        item_category = (request.query_params.get("item_category") or "both").strip().lower()
+        warehouse_id = request.query_params.get("warehouse_id") or None
+        from_raw = request.query_params.get("from_date")
+        to_raw = request.query_params.get("to_date")
+
+        if item_category not in {"finished_goods", "raw_materials", "both"}:
+            raise ValidationError(
+                {"item_category": "Valid values are finished_goods, raw_materials, both."}
+            )
+
+        from_date = None
+        to_date = None
+        if from_raw:
+            try:
+                from_date = date.fromisoformat(from_raw)
+            except ValueError:
+                raise ValidationError({"from_date": "Date must be in YYYY-MM-DD format."})
+        if to_raw:
+            try:
+                to_date = date.fromisoformat(to_raw)
+            except ValueError:
+                raise ValidationError({"to_date": "Date must be in YYYY-MM-DD format."})
+        if from_date and to_date and from_date > to_date:
+            raise ValidationError({"date": "From date cannot be after to date."})
+
+        tenant_ids = self._resolve_tenant_ids(tenant_scope)
+        payload = build_inventory_ledger_report(
+            tenant_ids=tenant_ids,
+            item_category=item_category,
+            warehouse_id=warehouse_id,
+            from_date=from_date,
+            to_date=to_date,
+        )
         return Response(
             {
                 "data": {

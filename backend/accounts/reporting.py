@@ -1368,6 +1368,22 @@ def build_sales_report(
             "profit": Decimal("0.00"),
         }
     )
+    daily_rows_map = defaultdict(
+        lambda: {
+            "invoice_count": 0,
+            "quantity": Decimal("0.00"),
+            "gross_amount": Decimal("0.00"),
+            "line_discount": Decimal("0.00"),
+            "line_net_sales": Decimal("0.00"),
+            "invoice_discount": Decimal("0.00"),
+            "invoice_net_sales": Decimal("0.00"),
+            "returned_amount": Decimal("0.00"),
+            "received_amount": Decimal("0.00"),
+            "balance_amount": Decimal("0.00"),
+            "cost_total": Decimal("0.00"),
+            "profit": Decimal("0.00"),
+        }
+    )
 
     summary = {
         "invoice_count": 0,
@@ -1577,6 +1593,10 @@ def build_sales_report(
         month_row = monthly_rows_map[month_key]
         add_amounts(month_row, invoice, scoped_lines, financials)
 
+        day_key = invoice.date.isoformat()
+        day_row = daily_rows_map[day_key]
+        add_amounts(day_row, invoice, scoped_lines, financials)
+
         margin = (line_totals["profit"] / line_totals["line_net"] * Decimal("100")) if line_totals["line_net"] else Decimal("0.00")
         invoice_rows.append(
             {
@@ -1760,6 +1780,13 @@ def build_sales_report(
             [
                 {"month": month, **values}
                 for month, values in sorted(monthly_rows_map.items())
+            ],
+            sort_key=None,
+        ),
+        "daily_rows": serialize_group_rows(
+            [
+                {"date": day, **values}
+                for day, values in sorted(daily_rows_map.items())
             ],
             sort_key=None,
         ),
@@ -3965,5 +3992,344 @@ def build_intercompany_cash_report(tenant_ids, from_date, to_date):
             "closing_cash": str(_money(total_closing)),
             "total_shortfall": str(_money(total_shortfall)),
             "owing_pair_count": len(owing_pairs),
+        },
+    }
+
+
+def build_inventory_ledger_report(
+    tenant_ids,
+    item_category="both",
+    warehouse_id=None,
+    from_date=None,
+    to_date=None,
+):
+    """Overall product in, out, and closing balance for the selected period."""
+    from inventory.models import OpeningStock, Product, ProductMaterial, Production, RawMaterial
+    from purchase.models import PurchaseInvoiceLine, PurchaseReturnLine
+    from sales.models import SalesInvoiceLine, SalesReturnLine
+
+    category = (item_category or "both").strip().lower()
+    if category not in {"raw_materials", "finished_goods", "both"}:
+        category = "both"
+
+    def empty_move():
+        return {
+            "events": [],
+            "opening": Decimal("0"),
+            "qty_in": Decimal("0"),
+            "qty_out": Decimal("0"),
+            "sales_quantity": Decimal("0"),
+            "purchase_quantity": Decimal("0"),
+            "closing": Decimal("0"),
+        }
+
+    product_moves = defaultdict(empty_move)
+    raw_moves = defaultdict(empty_move)
+
+    def matches_warehouse(value):
+        return not warehouse_id or str(value) == str(warehouse_id)
+
+    def apply_move(bucket, item_id, event_date, signed_qty, kind=""):
+        if not item_id or not event_date:
+            return
+        quantity = _item_qty(signed_qty)
+        if quantity == 0:
+            return
+        if to_date and event_date > to_date:
+            return
+        bucket[str(item_id)]["events"].append((event_date, quantity, kind))
+
+    def finalize_moves(bucket):
+        for row in bucket.values():
+            events = sorted(
+                row["events"],
+                key=lambda event: (event[0], 0 if event[1] > 0 else 1),
+            )
+            running = Decimal("0")
+            opening = Decimal("0")
+            qty_in = Decimal("0")
+            qty_out = Decimal("0")
+            sales_quantity = Decimal("0")
+            purchase_quantity = Decimal("0")
+            for event_date, quantity, kind in events:
+                if quantity > 0:
+                    running += quantity
+                else:
+                    running -= abs(quantity)
+                    if running < 0:
+                        running = Decimal("0")
+                if from_date and event_date < from_date:
+                    opening = running
+                    continue
+                if quantity > 0:
+                    qty_in += quantity
+                else:
+                    qty_out += abs(quantity)
+                if kind == "purchase" and quantity > 0:
+                    purchase_quantity += quantity
+                if kind == "sales" and quantity < 0:
+                    sales_quantity += abs(quantity)
+            row["opening"] = opening
+            row["qty_in"] = qty_in
+            row["qty_out"] = qty_out
+            row["sales_quantity"] = sales_quantity
+            row["purchase_quantity"] = purchase_quantity
+            row["closing"] = running
+
+    include_finished = category in {"finished_goods", "both"}
+    include_raw = category in {"raw_materials", "both"}
+
+    if include_finished or include_raw:
+        purchase_lines = PurchaseInvoiceLine.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+            invoice__deleted_at__isnull=True,
+        ).select_related("invoice")
+        for line in purchase_lines:
+            if not matches_warehouse(line.invoice.warehouse_id):
+                continue
+            if include_finished and line.product_id:
+                apply_move(
+                    product_moves,
+                    line.product_id,
+                    line.invoice.date,
+                    line.quantity,
+                    kind="purchase",
+                )
+            if include_raw and line.raw_material_id:
+                apply_move(
+                    raw_moves,
+                    line.raw_material_id,
+                    line.invoice.date,
+                    line.quantity,
+                    kind="purchase",
+                )
+
+    if include_finished:
+        productions = Production.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+        )
+        production_qty = {}
+        for production in productions:
+            if not matches_warehouse(production.warehouse_id):
+                continue
+            apply_move(
+                product_moves,
+                production.product_id,
+                production.date,
+                production.quantity,
+            )
+            production_qty.setdefault(str(production.product_id), []).append(production)
+
+        purchase_returns = PurchaseReturnLine.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+            purchase_return__deleted_at__isnull=True,
+            purchase_return__purchase_invoice__deleted_at__isnull=True,
+        ).select_related("purchase_return", "purchase_return__purchase_invoice")
+        for line in purchase_returns:
+            invoice = line.purchase_return.purchase_invoice
+            if not matches_warehouse(invoice.warehouse_id):
+                continue
+            apply_move(
+                product_moves,
+                line.product_id,
+                line.purchase_return.date,
+                -_item_qty(line.quantity),
+            )
+
+        sales_lines = SalesInvoiceLine.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+            invoice__deleted_at__isnull=True,
+        ).select_related("invoice")
+        for line in sales_lines:
+            if not matches_warehouse(line.invoice.warehouse_id):
+                continue
+            apply_move(
+                product_moves,
+                line.product_id,
+                line.invoice.date,
+                -_item_qty(line.quantity),
+                kind="sales",
+            )
+
+        sales_returns = SalesReturnLine.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+            sales_return__deleted_at__isnull=True,
+            sales_return__sales_invoice__deleted_at__isnull=True,
+        ).select_related("sales_return", "sales_return__sales_invoice")
+        for line in sales_returns:
+            invoice = line.sales_return.sales_invoice
+            if not matches_warehouse(invoice.warehouse_id):
+                continue
+            apply_move(
+                product_moves,
+                line.product_id,
+                line.sales_return.date,
+                line.quantity,
+            )
+
+        component_materials = ProductMaterial.objects.filter(
+            tenant_id__in=tenant_ids,
+            component_type__in=["FINISHED_GOOD", "ASSEMBLY_PRODUCT"],
+            deleted_at__isnull=True,
+            product__deleted_at__isnull=True,
+            product__product_type__in=["ASSEMBLY_PRODUCT", "MANUFACTURED"],
+        )
+        for material in component_materials:
+            if not material.component_product_id:
+                continue
+            for production in production_qty.get(str(material.product_id), []):
+                consumed = _item_qty(
+                    Decimal(str(material.quantity or 0))
+                    * Decimal(str(production.quantity or 0))
+                )
+                apply_move(
+                    product_moves,
+                    material.component_product_id,
+                    production.date,
+                    -consumed,
+                )
+
+    if include_raw:
+        openings = OpeningStock.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+        )
+        for opening in openings:
+            if not matches_warehouse(opening.warehouse_id):
+                continue
+            apply_move(
+                raw_moves,
+                opening.raw_material_id,
+                opening.date,
+                opening.quantity,
+            )
+
+        if not include_finished:
+            productions = Production.objects.filter(
+                tenant_id__in=tenant_ids,
+                deleted_at__isnull=True,
+            )
+            production_qty = {}
+            for production in productions:
+                if not matches_warehouse(production.warehouse_id):
+                    continue
+                production_qty.setdefault(str(production.product_id), []).append(production)
+
+        raw_materials_used = ProductMaterial.objects.filter(
+            tenant_id__in=tenant_ids,
+            component_type="RAW_MATERIAL",
+            deleted_at__isnull=True,
+            product__deleted_at__isnull=True,
+            product__product_type__in=["ASSEMBLY_PRODUCT", "MANUFACTURED"],
+        )
+        for material in raw_materials_used:
+            if not material.raw_material_id:
+                continue
+            for production in production_qty.get(str(material.product_id), []):
+                consumed = _item_qty(
+                    Decimal(str(material.quantity or 0))
+                    * Decimal(str(production.quantity or 0))
+                )
+                apply_move(
+                    raw_moves,
+                    material.raw_material_id,
+                    production.date,
+                    -consumed,
+                )
+
+    finalize_moves(product_moves)
+    finalize_moves(raw_moves)
+
+    rows = []
+    total_in = Decimal("0")
+    total_out = Decimal("0")
+    total_balance = Decimal("0")
+
+    def add_item(item_type, item_id, name, code, unit, moves):
+        nonlocal total_in, total_out, total_balance
+        opening = _item_qty(moves.get("opening"))
+        qty_in = _item_qty(moves.get("qty_in"))
+        qty_out = _item_qty(moves.get("qty_out"))
+        balance = _item_qty(moves.get("closing"))
+        if qty_in == 0 and qty_out == 0 and balance == 0 and opening == 0:
+            return
+        total_in += qty_in
+        total_out += qty_out
+        total_balance += balance
+        rows.append(
+            {
+                "item_id": str(item_id),
+                "item_name": name,
+                "item_code": code or "",
+                "item_type": item_type,
+                "item_category_label": (
+                    "Raw Material" if item_type == "raw_materials" else "Product"
+                ),
+                "unit": unit or "-",
+                "opening_quantity": str(opening),
+                "qty_in": str(qty_in),
+                "qty_out": str(qty_out),
+                "sales_quantity": str(_item_qty(moves.get("sales_quantity"))),
+                "purchase_quantity": str(_item_qty(moves.get("purchase_quantity"))),
+                "closing_quantity": str(balance),
+                "closing_value": "0.0000",
+            }
+        )
+
+    if include_finished:
+        products = (
+            Product.objects.filter(
+                tenant_id__in=tenant_ids,
+                deleted_at__isnull=True,
+            )
+            .select_related("unit")
+            .order_by("name", "sku")
+        )
+        for product in products:
+            add_item(
+                "finished_goods",
+                product.id,
+                product.name,
+                product.sku,
+                getattr(product.unit, "name", "") or "-",
+                product_moves.get(str(product.id), empty_move()),
+            )
+
+    if include_raw:
+        materials = (
+            RawMaterial.objects.filter(
+                tenant_id__in=tenant_ids,
+                deleted_at__isnull=True,
+            )
+            .select_related("purchase_unit")
+            .order_by("name")
+        )
+        for material in materials:
+            add_item(
+                "raw_materials",
+                material.id,
+                material.name,
+                "",
+                getattr(material.purchase_unit, "name", "") or "-",
+                raw_moves.get(str(material.id), empty_move()),
+            )
+
+    rows.sort(key=lambda row: ((row["item_name"] or "").lower(), row["item_code"]))
+    return {
+        "from_date": from_date.isoformat() if from_date else "",
+        "to_date": to_date.isoformat() if to_date else "",
+        "item_category": category,
+        "warehouse_id": str(warehouse_id) if warehouse_id else "",
+        "rows": rows,
+        "summary": {
+            "item_count": len(rows),
+            "qty_in": str(_item_qty(total_in)),
+            "qty_out": str(_item_qty(total_out)),
+            "closing_quantity": str(_item_qty(total_balance)),
         },
     }

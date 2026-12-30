@@ -375,6 +375,12 @@ const navigation = [
         label: "Sales Reports",
         items: [
           {
+            to: "/reports/sales/performance",
+            label: "Sales Report",
+            icon: icons.reports,
+            perm: "reports_sales",
+          },
+          {
             to: "/reports/sales",
             label: "Sales Summary",
             icon: icons.reports,
@@ -449,6 +455,18 @@ const navigation = [
           {
             to: "/reports/inventory/stock-valuation",
             label: "Stock by Valuation",
+            icon: icons.reports,
+            perm: "reports_inventory",
+          },
+          {
+            to: "/reports/inventory/item-ledger",
+            label: "Item Ledger",
+            icon: icons.reports,
+            perm: "reports_inventory",
+          },
+          {
+            to: "/reports/inventory/inventory-ledger",
+            label: "Inventory Ledger",
             icon: icons.reports,
             perm: "reports_inventory",
           },
@@ -596,6 +614,7 @@ const pageTitles = {
   "/reports/ledger": { title: "Ledger Reports", eyebrow: "Reports" },
   "/reports/party-ledger": { title: "Party Ledger", eyebrow: "Reports" },
   "/reports/aging": { title: "Aging Reports", eyebrow: "Reports" },
+  "/reports/sales/performance": { title: "Sales Report", eyebrow: "Reports" },
   "/reports/sales": { title: "Sales Summary", eyebrow: "Reports" },
   "/reports/sales/invoices": { title: "Sales by Invoice", eyebrow: "Reports" },
   "/reports/sales/by-product": { title: "Sales by Product", eyebrow: "Reports" },
@@ -617,6 +636,10 @@ const pageTitles = {
   },
   "/reports/inventory/item-ledger": {
     title: "Item Ledger",
+    eyebrow: "Reports",
+  },
+  "/reports/inventory/inventory-ledger": {
+    title: "Inventory Ledger",
     eyebrow: "Reports",
   },
   "/warehouses": { title: "Warehouses", eyebrow: "Inventory" },

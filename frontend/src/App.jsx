@@ -63,8 +63,10 @@ import ComparativeProfitLossPage from "./pages/reports/ComparativeProfitLossPage
 import ExpenseAnalysisPage from "./pages/reports/ExpenseAnalysisPage";
 import AgingReportsPage from "./pages/reports/AgingReportsPage";
 import SalesReportPage from "./pages/reports/SalesReportPage";
+import SalesPerformanceReportPage from "./pages/reports/SalesPerformanceReportPage";
 import InventoryStockReportPage from "./pages/reports/InventoryStockReportPage";
 import ItemLedgerReportPage from "./pages/reports/ItemLedgerReportPage";
+import InventoryLedgerReportPage from "./pages/reports/InventoryLedgerReportPage";
 import SalesmanReportsPage from "./pages/reports/SalesmanReportsPage";
 import LedgerReportsPage from "./pages/reports/LedgerReportsPage";
 import PartyLedgerReportsPage from "./pages/reports/PartyLedgerReportsPage";
@@ -194,6 +196,10 @@ const App = () => (
         <Route path="reports/aging" element={<AgingReportsPage />} />
         <Route path="reports/sales" element={<SalesReportPage section="summary" />} />
         <Route
+          path="reports/sales/performance"
+          element={<SalesPerformanceReportPage />}
+        />
+        <Route
           path="reports/sales/invoices"
           element={<SalesReportPage section="invoices" />}
         />
@@ -241,6 +247,10 @@ const App = () => (
         <Route
           path="reports/inventory/item-ledger"
           element={<ItemLedgerReportPage />}
+        />
+        <Route
+          path="reports/inventory/inventory-ledger"
+          element={<InventoryLedgerReportPage />}
         />
         <Route path="reports/coa-completeness" element={<CoaCompletenessReportPage />} />
         <Route path="warehouses" element={<WarehousePage />} />

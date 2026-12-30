@@ -1362,6 +1362,26 @@ class SharedPartyViewSet(BasePartyViewSet):
         )
         return filter_parties_for_user(queryset, self.request.user)
 
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        rows = response.data.get("data") if isinstance(response.data, dict) else None
+        if not rows:
+            return response
+
+        from accounts.reporting import build_party_ledger_report
+
+        tenant_ids = get_shared_tenant_ids(request)
+        partner_type = "customer" if self.party_model is Customer else "supplier"
+        for row in rows:
+            partner_name = row.get("business_name") or ""
+            ledger = build_party_ledger_report(
+                tenant_ids=tenant_ids,
+                partner_type=partner_type,
+                partner_name=partner_name,
+            )
+            row["current_balance"] = (ledger.get("summary") or {}).get("grand_total") or "0.0000"
+        return response
+
     def get_serializer_context(self):
         context = super().get_serializer_context()
         context["party_model"] = self.party_model
