@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import Button from "./ui/Button";
 import GlobalSearch from "./GlobalSearch";
+import InstallPrompt from "./InstallPrompt";
 import dimensionService from "../api/services/dimensionService";
 import { childMaySeeNavPerm } from "../utils/tenantAccess";
 
@@ -1268,6 +1269,8 @@ const Layout = () => {
           </p>
         </footer>
       </div>
+
+      <InstallPrompt />
     </div>
   );
 };

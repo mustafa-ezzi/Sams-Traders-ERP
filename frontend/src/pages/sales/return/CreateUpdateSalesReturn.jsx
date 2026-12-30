@@ -314,10 +314,10 @@ const CreateUpdateSalesReturn = () => {
               onChange={(e) => handleChange("remarks", e.target.value)}
             />{" "}
           </div>{" "}
-          <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700">
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700">
             {" "}
             <div
-              className="grid gap-2 bg-indigo-50 px-4 py-3 text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 dark:text-slate-500"
+              className="grid min-w-[820px] gap-2 bg-indigo-50 px-4 py-3 text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 dark:text-slate-500"
               style={{
                 gridTemplateColumns: "2.2fr 130px 130px 90px 110px 120px",
               }}
@@ -337,7 +337,7 @@ const CreateUpdateSalesReturn = () => {
                 form.lines.map((line, index) => (
                   <div
                     key={line.salesInvoiceLineId}
-                    className="grid items-center gap-2 py-3"
+                    className="grid min-w-[820px] items-center gap-2 py-3"
                     style={{
                       gridTemplateColumns: "2.2fr 130px 130px 90px 110px 120px",
                     }}

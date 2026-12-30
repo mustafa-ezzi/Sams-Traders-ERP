@@ -645,10 +645,10 @@ const CreateUpdateSalesInvoice = () => {
               onChange={(e) => handleChange("remarks", e.target.value)}
             />{" "}
           </div>{" "}
-          <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700">
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700">
             {" "}
             <div
-              className="grid gap-2 bg-indigo-50 px-4 py-3 text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 dark:text-slate-500"
+              className="grid min-w-[1200px] gap-2 bg-indigo-50 px-4 py-3 text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 dark:text-slate-500"
               style={{
                 gridTemplateColumns:
                   "1.8fr 80px 90px 70px 110px 110px 85px 85px 110px 110px 110px 40px",
@@ -675,7 +675,7 @@ const CreateUpdateSalesInvoice = () => {
                 return (
                   <div
                     key={`${index}-${line.productId}`}
-                    className="grid items-center gap-2 py-3"
+                    className="grid min-w-[1200px] items-center gap-2 py-3"
                     style={{
                       gridTemplateColumns:
                         "1.8fr 80px 90px 70px 110px 110px 85px 85px 110px 110px 110px 40px",
