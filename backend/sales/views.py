@@ -37,6 +37,7 @@ from inventory.services import (
     sync_product_stock_quantity,
 )
 from sales.models import (
+    SalesAdvanceAllocation,
     SalesBankReceipt,
     SalesBankReceiptLine,
     SalesInvoice,
@@ -121,6 +122,17 @@ class SalesInvoiceViewSet(AuditedModelMixin, viewsets.ModelViewSet):
             .annotate(total=Sum("amount"))
             .values("total")[:1]
         )
+        advance_amount_subquery = (
+            SalesAdvanceAllocation.objects.filter(
+                sales_invoice_id=OuterRef("pk"),
+                deleted_at__isnull=True,
+                receipt_line__deleted_at__isnull=True,
+                receipt_line__receipt__deleted_at__isnull=True,
+            )
+            .values("sales_invoice_id")
+            .annotate(total=Sum("amount"))
+            .values("total")[:1]
+        )
         queryset = (
             SalesInvoice.objects.filter(
                 **get_shared_tenant_filter(self.request),
@@ -159,6 +171,11 @@ class SalesInvoiceViewSet(AuditedModelMixin, viewsets.ModelViewSet):
                 ),
                 _received_amount=Coalesce(
                     Subquery(received_amount_subquery),
+                    Value(0),
+                    output_field=DecimalField(max_digits=14, decimal_places=4),
+                )
+                + Coalesce(
+                    Subquery(advance_amount_subquery),
                     Value(0),
                     output_field=DecimalField(max_digits=14, decimal_places=4),
                 ),
@@ -246,6 +263,9 @@ class SalesInvoiceViewSet(AuditedModelMixin, viewsets.ModelViewSet):
             instance.lines.filter(deleted_at__isnull=True).values_list("tenant_id", "product_id")
         )
         with transaction.atomic():
+            from sales.advance import clear_invoice_advance_allocations
+
+            clear_invoice_advance_allocations(instance)
             self.perform_destroy(instance)
             self._sync_product_stock_pairs(tenant_id, warehouse_id, [], old_line_pairs)
             delete_journal_entry(
@@ -256,6 +276,43 @@ class SalesInvoiceViewSet(AuditedModelMixin, viewsets.ModelViewSet):
         return Response(
             {"data": None, "message": "Sales invoice deleted successfully"},
             status=status.HTTP_200_OK,
+        )
+
+    @action(detail=False, methods=["get"], url_path="advance-balance")
+    def advance_balance(self, request):
+        from sales.advance import (
+            get_customer_advance_available,
+            get_invoice_advance_allocated,
+        )
+
+        customer_id = request.query_params.get("customer_id")
+        invoice_id = request.query_params.get("invoice_id")
+        if not customer_id:
+            return Response(
+                {
+                    "data": {
+                        "available_amount": "0.0000",
+                        "allocated_amount": "0.0000",
+                    }
+                }
+            )
+
+        available = get_customer_advance_available(customer_id)
+        allocated = Decimal("0.0000")
+        if invoice_id:
+            invoice = SalesInvoice.objects.filter(
+                id=invoice_id,
+                deleted_at__isnull=True,
+            ).first()
+            if invoice:
+                allocated = get_invoice_advance_allocated(invoice)
+        return Response(
+            {
+                "data": {
+                    "available_amount": str(available),
+                    "allocated_amount": str(allocated),
+                }
+            }
         )
 
     @action(detail=False, methods=["get"], url_path="product-options")
@@ -842,6 +899,9 @@ class SalesBankReceiptViewSet(AuditedModelMixin, viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
         with transaction.atomic():
+            from sales.advance import clear_receipt_advance_allocations
+
+            clear_receipt_advance_allocations(instance)
             self.perform_destroy(instance)
             delete_journal_entry(
                 JournalEntry.SourceType.SALES_BANK_RECEIPT,

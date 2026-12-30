@@ -100,6 +100,24 @@ class SalesInvoiceService {
     };
   }
 
+  async getAdvanceBalance(customerId, invoiceId = "") {
+    if (!customerId) {
+      return { available_amount: "0.0000", allocated_amount: "0.0000" };
+    }
+    const response = await axiosInstance.get(`${BASE_URL}advance-balance/`, {
+      params: {
+        customer_id: customerId,
+        invoice_id: invoiceId || "",
+      },
+    });
+    return (
+      response.data.data || {
+        available_amount: "0.0000",
+        allocated_amount: "0.0000",
+      }
+    );
+  }
+
   async getProductOptions(warehouseId, search = "") {
     const response = await axiosInstance.get(`${BASE_URL}product-options/`, {
       params: {

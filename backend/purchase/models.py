@@ -181,6 +181,7 @@ class PurchaseBankPaymentLine(BaseModel):
     class PaymentAgainst(models.TextChoices):
         INVOICE = "INVOICE", "Invoice"
         OPENING_BALANCE = "OPENING_BALANCE", "Opening Balance"
+        ADVANCE = "ADVANCE", "Advance"
 
     payment = models.ForeignKey(
         PurchaseBankPayment,
@@ -217,4 +218,24 @@ class PurchaseBankPaymentLine(BaseModel):
         ordering = ["created_at"]
 
     def __str__(self):
-        return f"{self.payment.payment_number} - {self.purchase_invoice.invoice_number}"
+        invoice_number = (
+            self.purchase_invoice.invoice_number if self.purchase_invoice_id else "Advance"
+        )
+        return f"{self.payment.payment_number} - {invoice_number}"
+
+
+class PurchaseAdvanceAllocation(BaseModel):
+    payment_line = models.ForeignKey(
+        PurchaseBankPaymentLine,
+        on_delete=models.PROTECT,
+        related_name="advance_allocations",
+    )
+    purchase_invoice = models.ForeignKey(
+        PurchaseInvoice,
+        on_delete=models.PROTECT,
+        related_name="advance_allocations",
+    )
+    amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+
+    class Meta:
+        ordering = ["created_at"]

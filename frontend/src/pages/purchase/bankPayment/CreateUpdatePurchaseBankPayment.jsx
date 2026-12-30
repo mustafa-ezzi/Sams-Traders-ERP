@@ -126,7 +126,13 @@ const CreateUpdatePurchaseBankPayment = () => {
 
         // Bank dimension change should update opening-balance lines only.
         // Invoice allocations must remain unchanged.
-        if (currentAgainst !== PAYMENT_AGAINST.OPENING_BALANCE) {
+        if (
+          currentAgainst !== PAYMENT_AGAINST.OPENING_BALANCE &&
+          currentAgainst !== PAYMENT_AGAINST.ADVANCE
+        ) {
+          return line;
+        }
+        if (currentAgainst === PAYMENT_AGAINST.ADVANCE) {
           return line;
         }
 
@@ -224,7 +230,10 @@ const CreateUpdatePurchaseBankPayment = () => {
           toast.error(`Row ${index + 1}: opening balance is required`);
           return;
         }
-      } else if (!line.purchaseInvoiceId) {
+      } else if (
+        line.paymentAgainst === PAYMENT_AGAINST.INVOICE &&
+        !line.purchaseInvoiceId
+      ) {
         toast.error(`Row ${index + 1}: purchase invoice is required`);
         return;
       }
@@ -360,7 +369,9 @@ const CreateUpdatePurchaseBankPayment = () => {
                   bankTenantId,
                   line.paymentAgainst || PAYMENT_AGAINST.OPENING_BALANCE,
                 );
-                const selectedOption = filteredOptions.find((option) =>
+                const selectedOption = line.paymentAgainst === PAYMENT_AGAINST.ADVANCE
+                  ? null
+                  : filteredOptions.find((option) =>
                   line.paymentAgainst === PAYMENT_AGAINST.OPENING_BALANCE
                     ? option.id === line.partyOpeningBalanceId
                     : option.id === line.purchaseInvoiceId,
@@ -415,9 +426,15 @@ const CreateUpdatePurchaseBankPayment = () => {
                       >
                         <option value="INVOICE">Invoice</option>
                         <option value="OPENING_BALANCE">Opening Balance</option>
+                        <option value="ADVANCE">Advance / On Account</option>
                       </select>
                     </td>
                     <td className="px-3 py-3 min-w-[240px]">
+                      {line.paymentAgainst === PAYMENT_AGAINST.ADVANCE ? (
+                        <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-300">
+                          Advance / On Account
+                        </p>
+                      ) : (
                       <SearchableSelect
                         value={
                           line.paymentAgainst === PAYMENT_AGAINST.OPENING_BALANCE
@@ -444,6 +461,7 @@ const CreateUpdatePurchaseBankPayment = () => {
                         getOptionLabel={(option) => option.invoice_number}
                         placeholder="Select reference…"
                       />
+                      )}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums text-slate-700 dark:text-slate-200">
                       {actualPayment == null ? "—" : formatDecimal(actualPayment)}

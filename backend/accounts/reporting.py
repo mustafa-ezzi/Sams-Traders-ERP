@@ -915,7 +915,7 @@ def _add_aging_balance(
     balance,
     document_kind="invoice",
 ):
-    if balance <= 0:
+    if balance == 0:
         return Decimal("0.00")
 
     days_overdue = max(0, (as_of_date - basis_date).days)
@@ -1088,6 +1088,7 @@ def _build_invoice_aging_report(
     opening_financials_fn=None,
     opening_settled_key=None,
     include_openings=True,
+    unused_advance_fn=None,
 ):
     """
     Build AR/AP aging from unpaid invoice balances plus unpaid party opening balances.
@@ -1183,6 +1184,34 @@ def _build_invoice_aging_report(
             )
         )
 
+    if unused_advance_fn:
+        for credit in unused_advance_fn(tenant_ids, as_of_date):
+            unused_amount = _money(credit.get("amount") or 0)
+            if unused_amount <= 0 or not credit.get("party"):
+                continue
+            credit_date = credit.get("date") or as_of_date
+            total_outstanding = _money(
+                total_outstanding
+                + _add_aging_balance(
+                    party_map=party_map,
+                    bucket_totals=bucket_totals,
+                    detail_rows=detail_rows,
+                    party=credit["party"],
+                    tenant_id=credit.get("tenant_id"),
+                    dimension_names=dimension_names,
+                    document_id=credit.get("document_id"),
+                    document_number="Advance",
+                    document_date=credit_date,
+                    due_date=None,
+                    basis_date=credit_date,
+                    as_of_date=as_of_date,
+                    net_amount=Decimal("0.00"),
+                    settled_amount=unused_amount,
+                    balance=_money(-unused_amount),
+                    document_kind="advance",
+                )
+            )
+
     party_rows = _group_aging_party_rows(list(party_map.values()))
     for row in party_rows:
         if isinstance(row.get("buckets"), dict) and row["buckets"]:
@@ -1237,6 +1266,7 @@ def build_receivable_aging_report(
     salesman_ids=None,
 ):
     from inventory.models import PartyOpeningBalance
+    from sales.advance import list_unused_customer_advances
     from sales.models import SalesInvoice
     from sales.services import (
         get_customer_opening_balance_financials,
@@ -1270,11 +1300,13 @@ def build_receivable_aging_report(
         opening_financials_fn=get_customer_opening_balance_financials,
         opening_settled_key="received_amount",
         include_openings=include_openings,
+        unused_advance_fn=list_unused_customer_advances,
     )
 
 
 def build_payable_aging_report(tenant_ids, as_of_date):
     from inventory.models import PartyOpeningBalance
+    from purchase.advance import list_unused_supplier_advances
     from purchase.models import PurchaseInvoice
     from purchase.services import (
         get_purchase_invoice_financials,
@@ -1300,6 +1332,7 @@ def build_payable_aging_report(tenant_ids, as_of_date):
         opening_party_type=PartyOpeningBalance.PartyType.SUPPLIER,
         opening_financials_fn=get_supplier_opening_balance_financials,
         opening_settled_key="paid_amount",
+        unused_advance_fn=list_unused_supplier_advances,
     )
 
 

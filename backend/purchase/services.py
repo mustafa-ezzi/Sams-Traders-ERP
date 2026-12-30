@@ -113,6 +113,12 @@ def get_purchase_invoice_financials(
         payments_qs.aggregate(total=Sum("amount"))["total"]
         or Decimal("0.00")
     )
+    from purchase.advance import get_invoice_advance_allocated
+
+    paid_amount += get_invoice_advance_allocated(
+        purchase_invoice,
+        as_of_date=as_of_date,
+    )
 
     net_amount = quantize_money(purchase_invoice.net_amount or Decimal("0.00"))
     returned_amount = quantize_money(returned_amount)

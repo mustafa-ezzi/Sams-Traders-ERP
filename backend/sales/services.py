@@ -159,10 +159,14 @@ def get_fifo_unallocated_receipt_share(
     Apply customer receipts that reduced AR but were not linked to an invoice
     (or opening balance) onto the oldest open invoices first.
     """
-    qs = _receipt_lines_queryset(excluded_receipt_ids, as_of_date).filter(
-        customer_id=invoice.customer_id,
-        sales_invoice__isnull=True,
-        party_opening_balance__isnull=True,
+    qs = (
+        _receipt_lines_queryset(excluded_receipt_ids, as_of_date)
+        .filter(
+            customer_id=invoice.customer_id,
+            sales_invoice__isnull=True,
+            party_opening_balance__isnull=True,
+        )
+        .exclude(receipt_against=SalesBankReceiptLine.ReceiptAgainst.ADVANCE)
     )
     if tenant_id:
         qs = qs.filter(tenant_id=tenant_id)
@@ -291,6 +295,13 @@ def get_sales_invoice_financials(
             excluded_receipt_ids=excluded_receipt_ids,
             as_of_date=as_of_date,
         )
+    from sales.advance import get_invoice_advance_allocated
+
+    received_amount += get_invoice_advance_allocated(
+        sales_invoice,
+        tenant_id=tenant_id,
+        as_of_date=as_of_date,
+    )
 
     returned_amount = quantize_money(returned_amount)
     received_amount = quantize_money(received_amount)

@@ -189,6 +189,7 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
     returned_amount = serializers.SerializerMethodField()
     paid_amount = serializers.SerializerMethodField()
     balance_amount = serializers.SerializerMethodField()
+    apply_advance = serializers.BooleanField(write_only=True, required=False, default=False)
 
     class Meta:
         model = PurchaseInvoice
@@ -208,6 +209,7 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
             "returned_amount",
             "paid_amount",
             "balance_amount",
+            "apply_advance",
             "lines",
             "created_at",
             "updated_at",
@@ -323,6 +325,7 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
         lines_data = validated_data.pop("lines", [])
         supplier_id = validated_data.pop("supplier_id")
         warehouse_id = validated_data.pop("warehouse_id")
+        apply_advance = validated_data.pop("apply_advance", False)
 
         invoice = PurchaseInvoice.objects.create(
             tenant_id=tenant_id,
@@ -332,11 +335,16 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
             **validated_data,
         )
         self._create_lines(invoice, lines_data, tenant_id)
+        from purchase.advance import apply_invoice_advance_choice
+
+        apply_invoice_advance_choice(invoice, apply_advance)
         return invoice
 
     @transaction.atomic
     def update(self, instance, validated_data):
         lines_data = validated_data.pop("lines", [])
+        apply_advance = validated_data.pop("apply_advance", False)
+        previous_supplier_id = instance.supplier_id
         supplier_id = validated_data.pop("supplier_id", instance.supplier_id)
         warehouse_id = validated_data.pop("warehouse_id", instance.warehouse_id)
 
@@ -355,6 +363,13 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
 
         instance.lines.filter(deleted_at__isnull=True).update(deleted_at=now())
         self._create_lines(instance, lines_data, instance.tenant_id)
+        from purchase.advance import apply_invoice_advance_choice
+
+        apply_invoice_advance_choice(
+            instance,
+            apply_advance,
+            previous_supplier_id=previous_supplier_id,
+        )
         return instance
 
 
@@ -760,6 +775,8 @@ class PurchaseBankPaymentSerializer(serializers.ModelSerializer):
         ):
             if line.payment_against == PurchaseBankPaymentLine.PaymentAgainst.OPENING_BALANCE:
                 labels.append("Opening Balance")
+            elif line.payment_against == PurchaseBankPaymentLine.PaymentAgainst.ADVANCE:
+                labels.append("Advance")
             elif line.purchase_invoice_id:
                 labels.append(line.purchase_invoice.invoice_number)
         if not labels:
@@ -836,6 +853,18 @@ class PurchaseBankPaymentSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"lines": {index: {"supplier_id": "Supplier not found"}}}
                 )
+
+            if payment_against == PurchaseBankPaymentLine.PaymentAgainst.ADVANCE:
+                prepared_lines.append(
+                    {
+                        "supplier_id": supplier_id,
+                        "payment_against": PurchaseBankPaymentLine.PaymentAgainst.ADVANCE,
+                        "purchase_invoice_id": None,
+                        "party_opening_balance_id": None,
+                        "amount": amount,
+                    }
+                )
+                continue
 
             if payment_against == PurchaseBankPaymentLine.PaymentAgainst.OPENING_BALANCE:
                 if not party_opening_balance_id:
@@ -1006,12 +1035,43 @@ class PurchaseBankPaymentSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def update(self, instance, validated_data):
+        from purchase.advance import (
+            clear_payment_advance_allocations,
+            get_payment_advance_allocated,
+            rebind_payment_advance_allocations,
+            snapshot_payment_advance_allocations,
+        )
+
         lines_data = validated_data.pop("lines")
+        previous_allocations = snapshot_payment_advance_allocations(instance)
+        allocated_amount = get_payment_advance_allocated(instance)
+        new_advance_amount = quantize_money(
+            sum(
+                (
+                    line["amount"]
+                    for line in lines_data
+                    if line.get("payment_against")
+                    == PurchaseBankPaymentLine.PaymentAgainst.ADVANCE
+                ),
+                Decimal("0.00"),
+            )
+        )
+        if allocated_amount > 0 and new_advance_amount < allocated_amount:
+            raise serializers.ValidationError(
+                {
+                    "lines": (
+                        "Advance amount cannot be less than the amount already "
+                        f"applied to invoices ({allocated_amount})."
+                    )
+                }
+            )
         instance.bank_account_id = validated_data.pop("bank_account_id", instance.bank_account_id)
         instance.date = validated_data.get("date", instance.date)
         instance.amount = validated_data.get("amount", instance.amount)
         instance.remarks = validated_data.get("remarks", instance.remarks)
         instance.save()
+        clear_payment_advance_allocations(instance)
         instance.lines.filter(deleted_at__isnull=True).update(deleted_at=now())
         self._create_lines(instance, lines_data)
+        rebind_payment_advance_allocations(instance, previous_allocations)
         return instance

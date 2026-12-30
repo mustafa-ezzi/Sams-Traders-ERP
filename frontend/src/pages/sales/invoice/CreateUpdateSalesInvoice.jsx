@@ -4,6 +4,7 @@ import Card from "../../../components/ui/Card";
 import Button from "../../../components/ui/Button";
 import FormInput from "../../../components/ui/FormInput";
 import SearchableSelect from "../../../components/ui/SearchableSelect";
+import AdvanceAdjustModal from "../../../components/ui/AdvanceAdjustModal";
 import customerService from "../../../api/services/customerService";
 import warehouseService from "../../../api/services/warehouseService";
 import salesInvoiceService from "../../../api/services/salesInvoiceService";
@@ -119,6 +120,8 @@ const CreateUpdateSalesInvoice = () => {
   });
   const [submitting, setSubmitting] = useState(false);
   const [loadingInvoice, setLoadingInvoice] = useState(Boolean(id));
+  const [loadedInvoiceBalance, setLoadedInvoiceBalance] = useState(0);
+  const [advancePrompt, setAdvancePrompt] = useState(null);
   const productMap = useMemo(
     () =>
       productOptions.reduce((accumulator, product) => {
@@ -272,6 +275,7 @@ const CreateUpdateSalesInvoice = () => {
           (sum, line) => sum + lineGrossTotal(line),
           0,
         );
+        setLoadedInvoiceBalance(toNumber(invoice.balanceAmount));
         const loadedInvoiceDiscount = toNumber(invoice.invoiceDiscount);
         setForm({
           date: invoice.date,
@@ -472,12 +476,13 @@ const CreateUpdateSalesInvoice = () => {
     }
     return true;
   };
-  const handleSubmit = async (event) => {
-    event.preventDefault();
-    if (!validateBeforeSubmit()) return;
+  const saveInvoice = async (applyAdvance) => {
     setSubmitting(true);
     try {
-      const payload = buildPayload();
+      const payload = {
+        ...buildPayload(),
+        apply_advance: Boolean(applyAdvance),
+      };
       if (editingId) {
         const response = await salesInvoiceService.update(editingId, payload);
         toast.success(response.message || "Sales invoice updated successfully");
@@ -490,7 +495,32 @@ const CreateUpdateSalesInvoice = () => {
       toast.error(extractErrorMessage(submitError));
     } finally {
       setSubmitting(false);
+      setAdvancePrompt(null);
     }
+  };
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (!validateBeforeSubmit()) return;
+    const invoiceDue = editingId
+      ? Math.max(loadedInvoiceBalance, netAmount)
+      : netAmount;
+    try {
+      const advance = await salesInvoiceService.getAdvanceBalance(
+        form.customerId,
+        editingId,
+      );
+      const available = toNumber(advance.available_amount);
+      if (available > 0 && invoiceDue > 0) {
+        setAdvancePrompt({
+          available,
+          invoiceAmount: invoiceDue,
+        });
+        return;
+      }
+    } catch {
+      // If the advance lookup fails, still allow the invoice to be saved.
+    }
+    await saveInvoice(false);
   };
   const title = editingId ? "Edit Sales Invoice" : "Sales Invoice";
   if (loadingInvoice) {
@@ -864,6 +894,14 @@ const CreateUpdateSalesInvoice = () => {
           </div>{" "}
         </form>{" "}
       </Card>{" "}
+      <AdvanceAdjustModal
+        open={Boolean(advancePrompt)}
+        partyLabel="customer"
+        invoiceAmount={advancePrompt?.invoiceAmount || netAmount}
+        advanceAmount={advancePrompt?.available || 0}
+        onSkip={() => saveInvoice(false)}
+        onApply={() => saveInvoice(true)}
+      />
     </div>
   );
 };

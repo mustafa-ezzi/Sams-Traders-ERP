@@ -165,7 +165,7 @@ const SalesPerformanceReportPage = () => {
             Sales Report
           </h2>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Amount sold, quantity sold, profit, and COGS for the selected dates.
+            Product sales by amount, quantity, profit, and COGS for the selected dates.
           </p>
         </div>
 
@@ -266,59 +266,29 @@ const SalesPerformanceReportPage = () => {
               </div>
 
               <Card className="space-y-4">
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-900/50">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                    {tab.metricLabel}
-                  </p>
-                  <p className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-slate-100">
-                    {money(summary[tab.summaryKey])}
-                  </p>
+                <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                  {TABS.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`rounded-2xl border px-4 py-3 ${
+                        activeTab === item.id
+                          ? "border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40"
+                          : "border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-900/50"
+                      }`}
+                    >
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                        {item.metricLabel}
+                      </p>
+                      <p className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-slate-100">
+                        {money(summary[item.summaryKey])}
+                      </p>
+                    </div>
+                  ))}
                 </div>
 
                 <SortableReportTable
-                  title={`${tab.metricLabel} timeline`}
-                  rows={timelineRows}
-                  columns={[
-                    { key: "date", label: "Date", strong: true },
-                    {
-                      key: tab.metricKey,
-                      label: tab.metricLabel,
-                      align: "right",
-                      render: (row) => money(row[tab.metricKey]),
-                    },
-                    {
-                      key: "quantity",
-                      label: "Qty",
-                      align: "right",
-                      render: (row) => money(row.quantity),
-                    },
-                    {
-                      key: "line_net_sales",
-                      label: "Amount Sold",
-                      align: "right",
-                      render: (row) => money(row.line_net_sales),
-                    },
-                    {
-                      key: "cost_total",
-                      label: "COGS",
-                      align: "right",
-                      render: (row) => money(row.cost_total),
-                    },
-                    {
-                      key: "profit",
-                      label: "Profit",
-                      align: "right",
-                      render: (row) => money(row.profit),
-                    },
-                  ]}
-                  emptyMessage="No sales found for this date range."
-                  initialSort={{ key: "date", direction: "asc" }}
-                />
-              </Card>
-
-              <Card className="space-y-4">
-                <SortableReportTable
-                  title={`${tab.metricLabel} by product`}
+                  key={tab.id}
+                  title={`Product sales by ${tab.metricLabel}`}
                   rows={productRows}
                   columns={[
                     {
@@ -337,14 +307,8 @@ const SalesPerformanceReportPage = () => {
                     { key: "sku", label: "SKU" },
                     { key: "unit", label: "Unit" },
                     {
-                      key: tab.metricKey,
-                      label: tab.metricLabel,
-                      align: "right",
-                      render: (row) => money(row[tab.metricKey]),
-                    },
-                    {
                       key: "quantity",
-                      label: "Qty",
+                      label: "Quantity",
                       align: "right",
                       render: (row) => money(row.quantity),
                     },
@@ -369,6 +333,42 @@ const SalesPerformanceReportPage = () => {
                   ]}
                   emptyMessage="No product sales found."
                   initialSort={{ key: tab.metricKey, direction: "desc" }}
+                />
+              </Card>
+
+              <Card className="space-y-4">
+                <SortableReportTable
+                  title="Daily totals"
+                  rows={timelineRows}
+                  columns={[
+                    { key: "date", label: "Date", strong: true },
+                    {
+                      key: "quantity",
+                      label: "Quantity",
+                      align: "right",
+                      render: (row) => money(row.quantity),
+                    },
+                    {
+                      key: "line_net_sales",
+                      label: "Amount Sold",
+                      align: "right",
+                      render: (row) => money(row.line_net_sales),
+                    },
+                    {
+                      key: "cost_total",
+                      label: "COGS",
+                      align: "right",
+                      render: (row) => money(row.cost_total),
+                    },
+                    {
+                      key: "profit",
+                      label: "Profit",
+                      align: "right",
+                      render: (row) => money(row.profit),
+                    },
+                  ]}
+                  emptyMessage="No sales found for this date range."
+                  initialSort={{ key: "date", direction: "asc" }}
                 />
               </Card>
             </div>

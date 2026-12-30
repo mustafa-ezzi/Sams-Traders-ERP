@@ -1,6 +1,7 @@
 export const PAYMENT_AGAINST = {
   INVOICE: "INVOICE",
   OPENING_BALANCE: "OPENING_BALANCE",
+  ADVANCE: "ADVANCE",
 };
 
 // Sales uses `receipt_against`, purchase uses `payment_against`
@@ -42,6 +43,7 @@ const optionHasDimensionShare = (option, tenantId) => {
 export const filterOptionsByDimension = (options, tenantId, against) => {
   const list = options || [];
   if (!against) return list;
+  if (against === PAYMENT_AGAINST.ADVANCE) return [];
 
   let filtered = list.filter((option) => getAgainstField(option) === against);
 
@@ -88,6 +90,10 @@ export const pickDefaultPaymentReference = ({
       : null;
   }
 
+  if (against === PAYMENT_AGAINST.ADVANCE) {
+    return { against: PAYMENT_AGAINST.ADVANCE, option: null };
+  }
+
   if (against === PAYMENT_AGAINST.OPENING_BALANCE) {
     const openings = sortOptionsOldestFirst(
       filterOptionsByDimension(
@@ -126,17 +132,20 @@ export const referenceSelectionFromOption = (against, option, tenantId = "") => 
   }
 
   const isOpening = against === PAYMENT_AGAINST.OPENING_BALANCE;
+  const isAdvance = against === PAYMENT_AGAINST.ADVANCE;
   return {
     receiptAgainst: against,
     paymentAgainst: against,
-    salesInvoiceId: isOpening ? "" : option.id,
-    purchaseInvoiceId: isOpening ? "" : option.id,
+    salesInvoiceId: isOpening || isAdvance ? "" : option.id,
+    purchaseInvoiceId: isOpening || isAdvance ? "" : option.id,
     partyOpeningBalanceId: isOpening ? option.id : "",
     salesmanId: option.salesman?.id || "",
     amount: String(
-      isOpening
-        ? option.balance_amount ?? "0"
-        : balanceForDimension(option, tenantId),
+      isAdvance
+        ? "0"
+        : isOpening
+          ? option.balance_amount ?? "0"
+          : balanceForDimension(option, tenantId),
     ),
   };
 };

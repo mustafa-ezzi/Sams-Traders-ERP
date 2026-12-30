@@ -31,6 +31,7 @@ from inventory.services import (
     sync_raw_material_stock_quantity,
 )
 from purchase.models import (
+    PurchaseAdvanceAllocation,
     PurchaseBankPayment,
     PurchaseBankPaymentLine,
     PurchaseInvoice,
@@ -97,6 +98,17 @@ class PurchaseInvoiceViewSet(AuditedModelMixin, viewsets.ModelViewSet):
             .annotate(total=Sum("amount"))
             .values("total")[:1]
         )
+        advance_amount_subquery = (
+            PurchaseAdvanceAllocation.objects.filter(
+                purchase_invoice_id=OuterRef("pk"),
+                deleted_at__isnull=True,
+                payment_line__deleted_at__isnull=True,
+                payment_line__payment__deleted_at__isnull=True,
+            )
+            .values("purchase_invoice_id")
+            .annotate(total=Sum("amount"))
+            .values("total")[:1]
+        )
         return (
             PurchaseInvoice.objects.filter(
                 **get_request_tenant_filter(self.request),
@@ -119,6 +131,11 @@ class PurchaseInvoiceViewSet(AuditedModelMixin, viewsets.ModelViewSet):
                 ),
                 _paid_amount=Coalesce(
                     Subquery(paid_amount_subquery),
+                    Value(0),
+                    output_field=DecimalField(max_digits=14, decimal_places=4),
+                )
+                + Coalesce(
+                    Subquery(advance_amount_subquery),
                     Value(0),
                     output_field=DecimalField(max_digits=14, decimal_places=4),
                 ),
@@ -240,6 +257,9 @@ class PurchaseInvoiceViewSet(AuditedModelMixin, viewsets.ModelViewSet):
             instance.lines.filter(deleted_at__isnull=True).values_list("raw_material_id", flat=True)
         )
         with transaction.atomic():
+            from purchase.advance import clear_invoice_advance_allocations
+
+            clear_invoice_advance_allocations(instance)
             self.perform_destroy(instance)
             self._sync_product_stock_pairs(tenant_id, warehouse_id, product_ids)
             self._sync_raw_material_stock_pairs(tenant_id, warehouse_id, raw_material_ids)
@@ -251,6 +271,43 @@ class PurchaseInvoiceViewSet(AuditedModelMixin, viewsets.ModelViewSet):
         return Response(
             {"data": None, "message": "Purchase invoice deleted successfully"},
             status=status.HTTP_200_OK,
+        )
+
+    @action(detail=False, methods=["get"], url_path="advance-balance")
+    def advance_balance(self, request):
+        from purchase.advance import (
+            get_invoice_advance_allocated,
+            get_supplier_advance_available,
+        )
+
+        supplier_id = request.query_params.get("supplier_id")
+        invoice_id = request.query_params.get("invoice_id")
+        if not supplier_id:
+            return Response(
+                {
+                    "data": {
+                        "available_amount": "0.0000",
+                        "allocated_amount": "0.0000",
+                    }
+                }
+            )
+
+        available = get_supplier_advance_available(supplier_id)
+        allocated = Decimal("0.0000")
+        if invoice_id:
+            invoice = PurchaseInvoice.objects.filter(
+                id=invoice_id,
+                deleted_at__isnull=True,
+            ).first()
+            if invoice:
+                allocated = get_invoice_advance_allocated(invoice)
+        return Response(
+            {
+                "data": {
+                    "available_amount": str(available),
+                    "allocated_amount": str(allocated),
+                }
+            }
         )
 
     @action(detail=False, methods=["get"], url_path="product-options")
@@ -673,6 +730,9 @@ class PurchaseBankPaymentViewSet(AuditedModelMixin, viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
         with transaction.atomic():
+            from purchase.advance import clear_payment_advance_allocations
+
+            clear_payment_advance_allocations(instance)
             self.perform_destroy(instance)
             delete_journal_entry(
                 JournalEntry.SourceType.PURCHASE_BANK_PAYMENT,

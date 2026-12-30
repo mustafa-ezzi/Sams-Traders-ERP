@@ -261,6 +261,7 @@ class SalesBankReceiptLine(BaseModel):
     class ReceiptAgainst(models.TextChoices):
         INVOICE = "INVOICE", "Invoice"
         OPENING_BALANCE = "OPENING_BALANCE", "Opening Balance"
+        ADVANCE = "ADVANCE", "Advance"
 
     receipt = models.ForeignKey(
         SalesBankReceipt,
@@ -312,6 +313,23 @@ class SalesBankReceiptLine(BaseModel):
 
     def __str__(self):
         return f"{self.receipt.receipt_number} - {self.customer.business_name}"
+
+
+class SalesAdvanceAllocation(BaseModel):
+    receipt_line = models.ForeignKey(
+        SalesBankReceiptLine,
+        on_delete=models.PROTECT,
+        related_name="advance_allocations",
+    )
+    sales_invoice = models.ForeignKey(
+        SalesInvoice,
+        on_delete=models.PROTECT,
+        related_name="advance_allocations",
+    )
+    amount = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+
+    class Meta:
+        ordering = ["created_at"]
 
 
 class SalesmanCommissionPayment(BaseModel):

@@ -101,12 +101,15 @@ def _resolve_party_control_account(
     # Walk the user's dimensions in priority order so the currently selected
     # tenant is preferred when several dimensions still have a seeded copy
     # of the control account.
+    #
+    # A/c Payables is often a parent account in this chart, so the preferred
+    # control code is accepted even when it is not marked postable. Existing
+    # supplier invoices and payments already post to that account.
     for tenant_id in tenant_ids:
         base_qs = Account.objects.filter(
             tenant_id=tenant_id,
             deleted_at__isnull=True,
             is_active=True,
-            is_postable=True,
             account_type=account_type,
         )
 
@@ -114,13 +117,24 @@ def _resolve_party_control_account(
         if account:
             return account
 
-        account = base_qs.filter(name__icontains=name_hint).order_by("code").first()
+        account = base_qs.filter(name__iexact=label).order_by("code").first()
         if account:
             return account
 
-        account = base_qs.order_by("code").first()
+        account = (
+            base_qs.filter(is_postable=True, name__icontains=label)
+            .order_by("code")
+            .first()
+        )
         if account:
             return account
+
+        # name_hint stays available for callers, but a broad hint such as
+        # "payable" must not select an unrelated liability like Rent Payable.
+        if name_hint and name_hint.casefold() == label.casefold():
+            account = base_qs.filter(name__icontains=name_hint).order_by("code").first()
+            if account:
+                return account
 
     raise ValidationError(
         {

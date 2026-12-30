@@ -171,6 +171,7 @@ class SalesInvoiceSerializer(serializers.ModelSerializer):
     returned_amount = serializers.SerializerMethodField()
     received_amount = serializers.SerializerMethodField()
     balance_amount = serializers.SerializerMethodField()
+    apply_advance = serializers.BooleanField(write_only=True, required=False, default=False)
 
     class Meta:
         model = SalesInvoice
@@ -198,6 +199,7 @@ class SalesInvoiceSerializer(serializers.ModelSerializer):
             "returned_amount",
             "received_amount",
             "balance_amount",
+            "apply_advance",
             "lines",
             "created_at",
             "updated_at",
@@ -459,6 +461,7 @@ class SalesInvoiceSerializer(serializers.ModelSerializer):
         warehouse_id = validated_data.pop("warehouse_id")
         salesman = validated_data.pop("salesman", None)
         sales_order = validated_data.pop("sales_order", None)
+        apply_advance = validated_data.pop("apply_advance", False)
 
         invoice = SalesInvoice.objects.create(
             tenant_id=tenant_id,
@@ -470,11 +473,16 @@ class SalesInvoiceSerializer(serializers.ModelSerializer):
             **validated_data,
         )
         self._create_lines(invoice, lines_data, tenant_id)
+        from sales.advance import apply_invoice_advance_choice
+
+        apply_invoice_advance_choice(invoice, apply_advance)
         return invoice
 
     @transaction.atomic
     def update(self, instance, validated_data):
         lines_data = validated_data.pop("lines", [])
+        apply_advance = validated_data.pop("apply_advance", False)
+        previous_customer_id = instance.customer_id
         instance.customer_id = validated_data.pop("customer_id", instance.customer_id)
         instance.warehouse_id = validated_data.pop("warehouse_id", instance.warehouse_id)
         if "salesman" in validated_data:
@@ -502,6 +510,13 @@ class SalesInvoiceSerializer(serializers.ModelSerializer):
 
         instance.lines.filter(deleted_at__isnull=True).update(deleted_at=now())
         self._create_lines(instance, lines_data, instance.tenant_id)
+        from sales.advance import apply_invoice_advance_choice
+
+        apply_invoice_advance_choice(
+            instance,
+            apply_advance,
+            previous_customer_id=previous_customer_id,
+        )
         return instance
 
 
@@ -1155,6 +1170,8 @@ class SalesBankReceiptLineSerializer(serializers.Serializer):
     def get_reference_label(self, obj):
         if getattr(obj, "receipt_against", None) == SalesBankReceiptLine.ReceiptAgainst.OPENING_BALANCE:
             return "Opening Balance"
+        if getattr(obj, "receipt_against", None) == SalesBankReceiptLine.ReceiptAgainst.ADVANCE:
+            return "Advance"
         invoice = getattr(obj, "sales_invoice", None)
         return invoice.invoice_number if invoice else ""
 
@@ -1249,6 +1266,8 @@ class SalesBankReceiptSerializer(serializers.ModelSerializer):
         for line in obj.lines.filter(deleted_at__isnull=True).select_related("sales_invoice"):
             if line.receipt_against == SalesBankReceiptLine.ReceiptAgainst.OPENING_BALANCE:
                 labels.append("Opening Balance")
+            elif line.receipt_against == SalesBankReceiptLine.ReceiptAgainst.ADVANCE:
+                labels.append("Advance")
             elif line.sales_invoice_id:
                 labels.append(line.sales_invoice.invoice_number)
         if not labels:
@@ -1426,7 +1445,10 @@ class SalesBankReceiptSerializer(serializers.ModelSerializer):
             sales_invoice = None
             opening_balance = None
 
-            if receipt_against == SalesBankReceiptLine.ReceiptAgainst.OPENING_BALANCE:
+            if receipt_against == SalesBankReceiptLine.ReceiptAgainst.ADVANCE:
+                sales_invoice_id = None
+                party_opening_balance_id = None
+            elif receipt_against == SalesBankReceiptLine.ReceiptAgainst.OPENING_BALANCE:
                 if not party_opening_balance_id:
                     raise serializers.ValidationError(
                         {"lines": {index: {"party_opening_balance_id": "Opening balance is required."}}}
@@ -1679,14 +1701,45 @@ class SalesBankReceiptSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def update(self, instance, validated_data):
+        from sales.advance import (
+            clear_receipt_advance_allocations,
+            get_receipt_advance_allocated,
+            rebind_receipt_advance_allocations,
+            snapshot_receipt_advance_allocations,
+        )
+
         lines_data = validated_data.pop("lines")
+        previous_allocations = snapshot_receipt_advance_allocations(instance)
+        allocated_amount = get_receipt_advance_allocated(instance)
+        new_advance_amount = quantize_money(
+            sum(
+                (
+                    line["amount"]
+                    for line in lines_data
+                    if line.get("receipt_against")
+                    == SalesBankReceiptLine.ReceiptAgainst.ADVANCE
+                ),
+                Decimal("0.00"),
+            )
+        )
+        if allocated_amount > 0 and new_advance_amount < allocated_amount:
+            raise serializers.ValidationError(
+                {
+                    "lines": (
+                        "Advance amount cannot be less than the amount already "
+                        f"applied to invoices ({allocated_amount})."
+                    )
+                }
+            )
         instance.tenant_id = lines_data[0]["tenant_id"]
         instance.date = validated_data.get("date", instance.date)
         instance.amount = validated_data.get("amount", instance.amount)
         instance.remarks = validated_data.get("remarks", instance.remarks)
         instance.save()
+        clear_receipt_advance_allocations(instance)
         instance.lines.filter(deleted_at__isnull=True).update(deleted_at=now())
         self._create_lines(instance, lines_data)
+        rebind_receipt_advance_allocations(instance, previous_allocations)
         return instance
 
 

@@ -295,6 +295,20 @@ const CreateUpdateSalesBankReceipt = () => {
         toast.error(`Line ${index + 1}: bank is required`);
         return;
       }
+      if (
+        line.receiptAgainst === PAYMENT_AGAINST.INVOICE &&
+        !line.salesInvoiceId
+      ) {
+        toast.error(`Line ${index + 1}: invoice is required`);
+        return;
+      }
+      if (
+        line.receiptAgainst === PAYMENT_AGAINST.OPENING_BALANCE &&
+        !line.partyOpeningBalanceId
+      ) {
+        toast.error(`Line ${index + 1}: opening balance is required`);
+        return;
+      }
       if (toNumber(line.amount) <= 0) {
         toast.error(`Line ${index + 1}: amount must be greater than 0`);
         return;
@@ -444,7 +458,9 @@ const CreateUpdateSalesBankReceipt = () => {
                   line.tenantId,
                   line.receiptAgainst || PAYMENT_AGAINST.OPENING_BALANCE,
                 );
-                const selectedOption = filteredOptions.find((option) =>
+                const selectedOption = line.receiptAgainst === PAYMENT_AGAINST.ADVANCE
+                  ? null
+                  : filteredOptions.find((option) =>
                   line.receiptAgainst === "OPENING_BALANCE"
                     ? option.id === line.partyOpeningBalanceId
                     : option.id === line.salesInvoiceId,
@@ -521,9 +537,15 @@ const CreateUpdateSalesBankReceipt = () => {
                       >
                         <option value="INVOICE">Invoice</option>
                         <option value="OPENING_BALANCE">Opening Balance</option>
+                        <option value="ADVANCE">Advance / On Account</option>
                       </select>
                     </td>
                     <td className="px-3 py-3 min-w-[200px]">
+                      {line.receiptAgainst === PAYMENT_AGAINST.ADVANCE ? (
+                        <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-300">
+                          Advance / On Account
+                        </p>
+                      ) : (
                       <SearchableSelect
                         value={
                           line.receiptAgainst === "OPENING_BALANCE"
@@ -555,6 +577,7 @@ const CreateUpdateSalesBankReceipt = () => {
                         getOptionLabel={(option) => option.invoice_number}
                         placeholder="Select reference…"
                       />
+                      )}
                     </td>
                     <td className="px-3 py-3 min-w-[160px]">
                       <SearchableSelect
@@ -580,7 +603,14 @@ const CreateUpdateSalesBankReceipt = () => {
 
                           // Dimension change updates opening-balance defaults and
                           // re-scopes invoice balance to that company's share.
-                          if (currentAgainst === PAYMENT_AGAINST.OPENING_BALANCE) {
+                          if (currentAgainst === PAYMENT_AGAINST.ADVANCE) {
+                            updateLine(index, {
+                              tenantId: nextTenantId,
+                              bankAccountId: "",
+                              salesInvoiceId: "",
+                              partyOpeningBalanceId: "",
+                            });
+                          } else if (currentAgainst === PAYMENT_AGAINST.OPENING_BALANCE) {
                             const referencePatch = buildDefaultReferencePatch({
                               options: line.invoiceOptions,
                               tenantId: nextTenantId,

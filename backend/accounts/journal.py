@@ -399,6 +399,34 @@ def _build_purchase_bank_payment_lines(payment):
         "purchase_invoice",
         "party_opening_balance",
     ):
+        if payment_line.payment_against == payment_line.PaymentAgainst.ADVANCE:
+            supplier_account = _party_control_account_for_dimension(
+                payment_line.supplier,
+                "Supplier",
+                bank_tenant_id,
+            )
+            lines.extend(
+                [
+                    {
+                        "account": supplier_account,
+                        "tenant_id": bank_tenant_id,
+                        "debit": payment_line.amount,
+                        "credit": Decimal("0.00"),
+                        "line_description": "Supplier Advance Payment",
+                        "people_type": "Supplier",
+                        "people_name": payment_line.supplier.business_name,
+                    },
+                    {
+                        "account": bank_account,
+                        "tenant_id": bank_tenant_id,
+                        "debit": Decimal("0.00"),
+                        "credit": payment_line.amount,
+                        "line_description": "Bank Payment",
+                    },
+                ]
+            )
+            continue
+
         if (
             payment_line.payment_against == payment_line.PaymentAgainst.OPENING_BALANCE
             and payment_line.party_opening_balance_id
@@ -671,6 +699,34 @@ def _build_sales_bank_receipt_lines(receipt):
         bank_account = receipt_line.bank_account
         bank_tenant_id = bank_account.tenant_id
         line_tenant_id = receipt_line.tenant_id or bank_tenant_id
+
+        if receipt_line.receipt_against == receipt_line.ReceiptAgainst.ADVANCE:
+            customer_account = _party_control_account_for_dimension(
+                receipt_line.customer,
+                "Customer",
+                line_tenant_id,
+            )
+            lines.extend(
+                [
+                    {
+                        "account": bank_account,
+                        "tenant_id": bank_tenant_id,
+                        "debit": receipt_line.amount,
+                        "credit": Decimal("0.00"),
+                        "line_description": "Bank Receipt",
+                    },
+                    {
+                        "account": customer_account,
+                        "tenant_id": line_tenant_id,
+                        "debit": Decimal("0.00"),
+                        "credit": receipt_line.amount,
+                        "line_description": "Customer Advance Receipt",
+                        "people_type": "Customer",
+                        "people_name": receipt_line.customer.business_name,
+                    },
+                ]
+            )
+            continue
 
         if (
             receipt_line.receipt_against == receipt_line.ReceiptAgainst.OPENING_BALANCE
