@@ -110,6 +110,35 @@ def _party_lines_queryset(tenant_ids, people_type, people_name):
     ).select_related("journal_entry", "account")
 
 
+def build_party_balance_map(tenant_ids, partner_type):
+    """Outstanding balances keyed by party business name, matching ledger grand totals."""
+    people_type = "Customer" if partner_type == "customer" else "Supplier"
+    rows = (
+        JournalLine.objects.filter(
+            tenant_id__in=tenant_ids,
+            deleted_at__isnull=True,
+            journal_entry__deleted_at__isnull=True,
+            people_type=people_type,
+        )
+        .values("people_name")
+        .annotate(
+            debit=Coalesce(Sum("debit"), Decimal("0")),
+            credit=Coalesce(Sum("credit"), Decimal("0")),
+        )
+    )
+    balances = {}
+    for row in rows:
+        name = row["people_name"] or ""
+        debit = Decimal(row["debit"] or 0)
+        credit = Decimal(row["credit"] or 0)
+        # Party ledger inverts journal sides: customer outstanding is journal debit - credit.
+        if partner_type == "customer":
+            balances[name] = str(_money(debit - credit))
+        else:
+            balances[name] = str(_money(credit - debit))
+    return balances
+
+
 def _journal_net_before(queryset, before_date):
     """Control-account net (debit - credit) for lines dated before before_date."""
     totals = queryset.filter(journal_entry__date__lt=before_date).aggregate(

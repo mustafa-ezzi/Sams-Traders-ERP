@@ -61,7 +61,13 @@ const partyOrderingFields = {
   phone: "phone_number",
   account: "account__code",
   address: "address",
+  balance: "current_balance",
 };
+
+const defaultPartySortConfig = { key: "businessName", direction: "asc" };
+
+const resolvePartySortConfig = (sortConfig) =>
+  sortConfig?.key ? sortConfig : defaultPartySortConfig;
 
 const PartyCrudPage = ({
   title,
@@ -91,7 +97,11 @@ const PartyCrudPage = ({
     setPage,
     setLimit,
     setSortConfig,
-  } = usePersistedListState(listStorageKey);
+  } = usePersistedListState(listStorageKey, {
+    sortKey: "businessName",
+    sortDir: "asc",
+  });
+  const activeSortConfig = resolvePartySortConfig(sortConfig);
 
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -173,7 +183,11 @@ const PartyCrudPage = ({
         page: nextPage,
         limit: nextLimit,
         search: nextSearch,
-        ordering: buildListOrdering(nextSortConfig, partyOrderingFields),
+        ordering: buildListOrdering(
+          resolvePartySortConfig(nextSortConfig),
+          partyOrderingFields,
+          "business_name",
+        ),
       });
       const nextRecords = response.data || [];
       setRecords(nextRecords);
@@ -231,10 +245,11 @@ const PartyCrudPage = ({
   };
 
   const handleSort = (key) => {
+    const currentSort = resolvePartySortConfig(sortConfig);
     const nextSortConfig = {
       key,
       direction:
-        sortConfig.key === key && sortConfig.direction === "asc"
+        currentSort.key === key && currentSort.direction === "asc"
           ? "desc"
           : "asc",
     };
@@ -721,12 +736,16 @@ const PartyCrudPage = ({
                           className="px-5 py-4 font-bold text-slate-700"
                           label={singularTitle}
                           sortKey="businessName"
-                          sortConfig={sortConfig}
+                          sortConfig={activeSortConfig}
                           onSort={handleSort}
                         />
-                        <th className="px-5 py-4 text-right font-bold text-slate-700">
-                          Balance
-                        </th>
+                        <SortableHeader
+                          className="px-5 py-4 text-right font-bold text-slate-700"
+                          label="Balance"
+                          sortKey="balance"
+                          sortConfig={activeSortConfig}
+                          onSort={handleSort}
+                        />
                         <th className="px-5 py-4 text-right font-bold text-slate-700">
                           Actions
                         </th>

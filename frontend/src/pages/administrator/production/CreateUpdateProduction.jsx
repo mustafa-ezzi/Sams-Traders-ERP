@@ -35,6 +35,7 @@ const CreateUpdateProduction = () => {
   const [products, setProducts] = useState([]);
   const [loadedRow, setLoadedRow] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [previewError, setPreviewError] = useState("");
   const toast = useToast();
   const form = useForm({ resolver: zodResolver(schema), defaultValues });
   const selectedProductId = form.watch("productId");
@@ -91,12 +92,31 @@ const CreateUpdateProduction = () => {
     const quantity = Number(selectedQuantity);
     if (!warehouseId || !productId || !quantity || quantity <= 0) {
       setPreview(null);
+      setPreviewError("");
       return;
     }
     productionService
       .preview({ warehouseId, productId, quantity })
-      .then((data) => setPreview(data))
-      .catch(() => setPreview(null));
+      .then((data) => {
+        setPreview(data);
+        setPreviewError("");
+      })
+      .catch((previewLoadError) => {
+        const responseData = previewLoadError?.response?.data;
+        const fieldMessage =
+          responseData && typeof responseData === "object"
+            ? Object.values(responseData)
+                .flat()
+                .find((value) => typeof value === "string")
+            : "";
+        setPreview(null);
+        setPreviewError(
+          responseData?.detail ||
+            responseData?.message ||
+            fieldMessage ||
+            "Could not load assembly preview",
+        );
+      });
   }, [selectedWarehouseId, selectedProductId, selectedQuantity]);
   const onSubmit = form.handleSubmit(async (values) => {
     try {
@@ -276,6 +296,11 @@ const CreateUpdateProduction = () => {
                 <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
                   {" "}
                   Cannot save: one or more raw materials are short.{" "}
+                </p>
+              )}{" "}
+              {previewError && (
+                <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                  {previewError}
                 </p>
               )}{" "}
             </div>{" "}

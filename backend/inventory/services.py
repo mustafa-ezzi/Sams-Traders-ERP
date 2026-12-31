@@ -414,13 +414,11 @@ def sync_raw_material_stock_quantity(tenant_id, warehouse_id, raw_material_id):
 
     consumption_total = (
         ProductMaterial.objects.filter(
-            tenant_id=tenant_id,
             component_type="RAW_MATERIAL",
             raw_material_id=raw_material_id,
             deleted_at__isnull=True,
             product__deleted_at__isnull=True,
             product__product_type__in=["ASSEMBLY_PRODUCT", "MANUFACTURED"],
-            product__production__tenant_id=tenant_id,
             product__production__warehouse_id=warehouse_id,
             product__production__deleted_at__isnull=True,
         ).aggregate(

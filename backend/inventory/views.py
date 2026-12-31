@@ -891,9 +891,10 @@ class ProductionViewSet(viewsets.ModelViewSet):
     ordering = ["-created_at", "-date", "-id"]
 
     def get_queryset(self):
+        tenant_ids = queryset_tenant_ids(self.request, getattr(self, "action", ""))
         return (
             Production.objects.filter(
-                **get_request_tenant_filter(self.request), deleted_at__isnull=True
+                tenant_id__in=tenant_ids, deleted_at__isnull=True
             )
             .select_related("warehouse", "product")
             .order_by("-created_at", "-date", "-id")
@@ -908,7 +909,47 @@ class ProductionViewSet(viewsets.ModelViewSet):
 
         return get_product_stock_total(tenant_id, product_ids)
 
-    def _enrich_response_data(self, productions, tenant_id):
+    def _allowed_tenant_ids(self):
+        return get_shared_tenant_ids(self.request)
+
+    def _get_allowed_product(self, product_id, prefetch_materials=False):
+        queryset = Product.objects.filter(
+            id=product_id,
+            tenant_id__in=self._allowed_tenant_ids(),
+            deleted_at__isnull=True,
+        ).select_related("unit", "inventory_account")
+        if prefetch_materials:
+            queryset = queryset.prefetch_related(
+                "materials__raw_material", "materials__component_product", "materials__uom"
+            )
+        return queryset.first()
+
+    def _raw_material_available_quantity(self, warehouse_id, raw_material_id):
+        total = (
+            Stock.objects.filter(
+                tenant_id__in=self._allowed_tenant_ids(),
+                warehouse_id=warehouse_id,
+                raw_material_id=raw_material_id,
+                deleted_at__isnull=True,
+            ).aggregate(total=Sum("quantity"))["total"]
+            or Decimal("0")
+        )
+        return Decimal(str(total))
+
+    def _raw_material_stock_tenant(self, warehouse_id, raw_material_id, fallback_tenant_id):
+        tenant_id = (
+            Stock.objects.filter(
+                tenant_id__in=self._allowed_tenant_ids(),
+                warehouse_id=warehouse_id,
+                raw_material_id=raw_material_id,
+                deleted_at__isnull=True,
+            )
+            .values_list("tenant_id", flat=True)
+            .first()
+        )
+        return tenant_id or fallback_tenant_id
+
+    def _enrich_response_data(self, productions, tenant_id=None):
         if not productions:
             return {
                 "productions": [],
@@ -919,7 +960,6 @@ class ProductionViewSet(viewsets.ModelViewSet):
             (entry.warehouse_id, entry.product_id) for entry in productions
         }
         stock_rows = ProductStock.objects.filter(
-            tenant_id=tenant_id,
             warehouse_id__in=[warehouse_id for warehouse_id, _product_id in warehouse_product_pairs],
             product_id__in=[product_id for _warehouse_id, product_id in warehouse_product_pairs],
             deleted_at__isnull=True,
@@ -981,16 +1021,8 @@ class ProductionViewSet(viewsets.ModelViewSet):
             if required_qty <= 0:
                 continue
 
-            current_stock = (
-                Stock.objects.filter(
-                    tenant_id=tenant_id,
-                    warehouse_id=warehouse_id,
-                    raw_material_id=raw_material_id,
-                    deleted_at__isnull=True,
-                )
-                .values_list("quantity", flat=True)
-                .first()
-                or Decimal("0")
+            current_stock = self._raw_material_available_quantity(
+                warehouse_id, raw_material_id
             )
             effective_available = Decimal(str(current_stock)) + Decimal(
                 str(old_requirements.get("raw_materials", {}).get(raw_material_id, 0))
@@ -1001,14 +1033,28 @@ class ProductionViewSet(viewsets.ModelViewSet):
                     RawMaterial.objects.filter(id=raw_material_id).values_list("name", flat=True).first()
                     or "Raw material"
                 )
+                raise ValidationError(
+                    {
+                        "quantity": (
+                            f"Not enough stock for {raw_material_name}. "
+                            f"Required: {required_qty}, available: {effective_available}."
+                        )
+                    }
+                )
 
         for component_product_id, required_qty in new_requirements["finished_goods"].items():
             if required_qty <= 0:
                 continue
 
+            component_product = Product.objects.filter(
+                id=component_product_id, deleted_at__isnull=True
+            ).first()
+            component_tenant_id = (
+                component_product.tenant_id if component_product else tenant_id
+            )
             current_stock = (
                 ProductStock.objects.filter(
-                    tenant_id=tenant_id,
+                    tenant_id=component_tenant_id,
                     warehouse_id=warehouse_id,
                     product_id=component_product_id,
                     deleted_at__isnull=True,
@@ -1023,21 +1069,12 @@ class ProductionViewSet(viewsets.ModelViewSet):
 
             if Decimal(str(required_qty)) > effective_available:
                 product_name = (
-                    Product.objects.filter(id=component_product_id).values_list("name", flat=True).first()
-                    or "Finished good"
+                    getattr(component_product, "name", None) or "Finished good"
                 )
                 raise ValidationError(
                     {
                         "quantity": (
                             f"Not enough stock for {product_name}. "
-                            f"Required: {required_qty}, available: {effective_available}."
-                        )
-                    }
-                )
-                raise ValidationError(
-                    {
-                        "quantity": (
-                            f"Not enough stock for {raw_material_name}. "
                             f"Required: {required_qty}, available: {effective_available}."
                         )
                     }
@@ -1052,9 +1089,14 @@ class ProductionViewSet(viewsets.ModelViewSet):
                 component_type="RAW_MATERIAL", deleted_at__isnull=True
             ).values_list("raw_material_id", flat=True)
         )
+        fallback_tenant_id = self.request.user.tenant_id or tenant_id
         for raw_material_id in raw_material_ids:
-            opening_stock_view = OpeningStockViewSet()
-            opening_stock_view._sync_stock_quantity(tenant_id, warehouse_id, raw_material_id)
+            stock_tenant_id = self._raw_material_stock_tenant(
+                warehouse_id, raw_material_id, fallback_tenant_id
+            )
+            sync_raw_material_stock_quantity(
+                stock_tenant_id, warehouse_id, raw_material_id
+            )
 
     def _sync_related_finished_good_stock(self, tenant_id, warehouse_id, product):
         if not product or product.product_type not in {"ASSEMBLY_PRODUCT", "MANUFACTURED"}:
@@ -1067,7 +1109,15 @@ class ProductionViewSet(viewsets.ModelViewSet):
             ).values_list("component_product_id", flat=True)
         )
         for component_product_id in component_product_ids:
-            sync_product_stock_quantity(tenant_id, warehouse_id, component_product_id)
+            component_product = Product.objects.filter(
+                id=component_product_id, deleted_at__isnull=True
+            ).first()
+            component_tenant_id = (
+                component_product.tenant_id if component_product else tenant_id
+            )
+            sync_product_stock_quantity(
+                component_tenant_id, warehouse_id, component_product_id
+            )
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
@@ -1077,7 +1127,6 @@ class ProductionViewSet(viewsets.ModelViewSet):
 
     def list(self, request, *args, **kwargs):
         search = request.query_params.get("search", "")
-        tenant_id = request.user.tenant_id
         qs = self.get_queryset()
 
         if search:
@@ -1088,30 +1137,27 @@ class ProductionViewSet(viewsets.ModelViewSet):
 
         page = self.paginate_queryset(qs)
         if page is not None:
-            self._enriched_data = self._enrich_response_data(page, tenant_id)
+            self._enriched_data = self._enrich_response_data(page)
             serializer = self.get_serializer(page, many=True)
             return self.get_paginated_response(serializer.data)
 
-        self._enriched_data = self._enrich_response_data(list(qs), tenant_id)
+        self._enriched_data = self._enrich_response_data(list(qs))
         serializer = self.get_serializer(qs, many=True)
         return Response(serializer.data)
 
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
-        tenant_id = request.user.tenant_id
-        self._enriched_data = self._enrich_response_data([instance], tenant_id)
+        self._enriched_data = self._enrich_response_data([instance])
         serializer = self.get_serializer(instance)
         return Response(serializer.data)
 
     def create(self, request, *args, **kwargs):
-        tenant_id = request.user.tenant_id
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        product = Product.objects.get(
-            id=serializer.validated_data["product_id"],
-            tenant_id=tenant_id,
-            deleted_at__isnull=True,
-        )
+        product = self._get_allowed_product(serializer.validated_data["product_id"])
+        if not product:
+            raise ValidationError("Product not found for this tenant.")
+        tenant_id = product.tenant_id
         warehouse_id = serializer.validated_data["warehouse_id"]
         quantity = serializer.validated_data["quantity"]
         self._validate_material_availability(tenant_id, warehouse_id, product, quantity)
@@ -1122,7 +1168,7 @@ class ProductionViewSet(viewsets.ModelViewSet):
         self._sync_related_finished_good_stock(tenant_id, instance.warehouse_id, instance.product)
         rebuild_product_costing(tenant_id, [instance.product_id])
 
-        self._enriched_data = self._enrich_response_data([instance], tenant_id)
+        self._enriched_data = self._enrich_response_data([instance])
         enriched_serializer = self.get_serializer(instance)
         return Response(
             {
@@ -1134,7 +1180,6 @@ class ProductionViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="preview")
     def preview(self, request):
-        tenant_id = request.user.tenant_id
         warehouse_id = request.data.get("warehouse_id")
         product_id = request.data.get("product_id")
         quantity = request.data.get("quantity")
@@ -1150,13 +1195,10 @@ class ProductionViewSet(viewsets.ModelViewSet):
         if quantity_decimal <= 0:
             raise ValidationError("quantity must be greater than 0.")
 
-        product = Product.objects.filter(
-            id=product_id, tenant_id=tenant_id, deleted_at__isnull=True
-        ).prefetch_related(
-            "materials__raw_material", "materials__component_product", "materials__uom"
-        ).first()
+        product = self._get_allowed_product(product_id, prefetch_materials=True)
         if not product:
             raise ValidationError("Product not found for this tenant.")
+        tenant_id = product.tenant_id
         if product.product_type not in {"ASSEMBLY_PRODUCT", "MANUFACTURED"}:
             raise ValidationError("Only assembly products support production preview.")
 
@@ -1168,23 +1210,19 @@ class ProductionViewSet(viewsets.ModelViewSet):
         for material in materials:
             required_qty = Decimal(str(material.quantity or 0)) * quantity_decimal
             if material.component_type == "RAW_MATERIAL":
-                current_stock = (
-                    Stock.objects.filter(
-                        tenant_id=tenant_id,
-                        warehouse_id=warehouse_id,
-                        raw_material_id=material.raw_material_id,
-                        deleted_at__isnull=True,
-                    )
-                    .values_list("quantity", flat=True)
-                    .first()
-                    or Decimal("0")
+                current_stock = self._raw_material_available_quantity(
+                    warehouse_id, material.raw_material_id
                 )
                 component_id = str(material.raw_material_id)
                 component_name = material.raw_material.name
             else:
+                component_product = material.component_product
+                component_tenant_id = (
+                    component_product.tenant_id if component_product else tenant_id
+                )
                 current_stock = (
                     ProductStock.objects.filter(
-                        tenant_id=tenant_id,
+                        tenant_id=component_tenant_id,
                         warehouse_id=warehouse_id,
                         product_id=material.component_product_id,
                         deleted_at__isnull=True,
@@ -1256,7 +1294,7 @@ class ProductionViewSet(viewsets.ModelViewSet):
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
-        tenant_id = request.user.tenant_id
+        old_tenant_id = instance.tenant_id
         old_warehouse_id = instance.warehouse_id
         old_product_id = instance.product_id
         old_product = instance.product
@@ -1266,11 +1304,10 @@ class ProductionViewSet(viewsets.ModelViewSet):
         new_product_id = serializer.validated_data.get("product_id", instance.product_id)
         new_warehouse_id = serializer.validated_data.get("warehouse_id", instance.warehouse_id)
         new_quantity = serializer.validated_data.get("quantity", instance.quantity)
-        new_product = Product.objects.get(
-            id=new_product_id,
-            tenant_id=tenant_id,
-            deleted_at__isnull=True,
-        )
+        new_product = self._get_allowed_product(new_product_id)
+        if not new_product:
+            raise ValidationError("Product not found for this tenant.")
+        tenant_id = new_product.tenant_id
         self._validate_material_availability(
             tenant_id, new_warehouse_id, new_product, new_quantity, instance=instance
         )
@@ -1289,12 +1326,13 @@ class ProductionViewSet(viewsets.ModelViewSet):
             old_product_id != updated_instance.product_id
             or old_warehouse_id != updated_instance.warehouse_id
         ):
-            self._sync_product_stock_quantity(tenant_id, old_warehouse_id, old_product_id)
-            self._sync_related_raw_material_stock(tenant_id, old_warehouse_id, old_product)
-            self._sync_related_finished_good_stock(tenant_id, old_warehouse_id, old_product)
-        rebuild_product_costing(tenant_id, [old_product_id, updated_instance.product_id])
+            self._sync_product_stock_quantity(old_tenant_id, old_warehouse_id, old_product_id)
+            self._sync_related_raw_material_stock(old_tenant_id, old_warehouse_id, old_product)
+            self._sync_related_finished_good_stock(old_tenant_id, old_warehouse_id, old_product)
+        rebuild_product_costing(old_tenant_id, [old_product_id])
+        rebuild_product_costing(tenant_id, [updated_instance.product_id])
 
-        self._enriched_data = self._enrich_response_data([updated_instance], tenant_id)
+        self._enriched_data = self._enrich_response_data([updated_instance])
         enriched_serializer = self.get_serializer(updated_instance)
         return Response(enriched_serializer.data)
 
@@ -1304,7 +1342,7 @@ class ProductionViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
-        tenant_id = request.user.tenant_id
+        tenant_id = instance.tenant_id
         warehouse_id = instance.warehouse_id
         product_id = instance.product_id
 
@@ -1335,7 +1373,7 @@ class BasePartyViewSet(UnpaginatedOptionsMixin, viewsets.ModelViewSet):
         "address",
         "created_at",
     ]
-    ordering = ["-created_at", "-id"]
+    ordering = ["business_name", "id"]
     option_serializer_class = PartyDropdownOptionSerializer
     option_ordering = ("business_name", "name", "id")
 
@@ -1362,24 +1400,61 @@ class SharedPartyViewSet(BasePartyViewSet):
         )
         return filter_parties_for_user(queryset, self.request.user)
 
+    def _party_partner_type(self):
+        return "customer" if self.party_model is Customer else "supplier"
+
+    def _attach_party_balances(self, rows, balances=None):
+        from accounts.reporting import build_party_balance_map
+
+        if not rows:
+            return rows
+        if balances is None:
+            balances = build_party_balance_map(
+                get_shared_tenant_ids(self.request),
+                self._party_partner_type(),
+            )
+        for row in rows:
+            partner_name = row.get("business_name") or ""
+            row["current_balance"] = balances.get(partner_name) or "0.0000"
+        return rows
+
+    def _list_sorted_by_balance(self, request, descending):
+        from accounts.reporting import build_party_balance_map
+
+        queryset = filters.SearchFilter().filter_queryset(
+            request, self.get_queryset(), self
+        )
+        parties = list(queryset)
+        balances = build_party_balance_map(
+            get_shared_tenant_ids(request),
+            self._party_partner_type(),
+        )
+        parties.sort(
+            key=lambda party: (
+                Decimal(str(balances.get(party.business_name) or "0")),
+                (party.business_name or "").lower(),
+                str(party.id),
+            ),
+            reverse=descending,
+        )
+        page = self.paginate_queryset(parties)
+        serializer = self.get_serializer(page if page is not None else parties, many=True)
+        rows = self._attach_party_balances(list(serializer.data), balances)
+        if page is not None:
+            return self.get_paginated_response(rows)
+        return Response(rows)
+
     def list(self, request, *args, **kwargs):
+        ordering_param = (request.query_params.get("ordering") or "").strip()
+        primary = ordering_param.split(",")[0].strip() if ordering_param else ""
+        if primary.lstrip("-") == "current_balance":
+            return self._list_sorted_by_balance(request, primary.startswith("-"))
+
         response = super().list(request, *args, **kwargs)
         rows = response.data.get("data") if isinstance(response.data, dict) else None
         if not rows:
             return response
-
-        from accounts.reporting import build_party_ledger_report
-
-        tenant_ids = get_shared_tenant_ids(request)
-        partner_type = "customer" if self.party_model is Customer else "supplier"
-        for row in rows:
-            partner_name = row.get("business_name") or ""
-            ledger = build_party_ledger_report(
-                tenant_ids=tenant_ids,
-                partner_type=partner_type,
-                partner_name=partner_name,
-            )
-            row["current_balance"] = (ledger.get("summary") or {}).get("grand_total") or "0.0000"
+        self._attach_party_balances(rows)
         return response
 
     def get_serializer_context(self):

@@ -75,6 +75,7 @@ class SalesmanDropdownOptionSerializer(serializers.Serializer):
 
 class WarehouseDropdownOptionSerializer(serializers.Serializer):
     id = serializers.UUIDField()
+    tenant_id = serializers.CharField(required=False, allow_blank=True)
     name = serializers.CharField()
     location = serializers.CharField(required=False, allow_blank=True)
 
@@ -128,6 +129,16 @@ class ProductDropdownOptionSerializer(serializers.Serializer):
     quantity = serializers.DecimalField(
         max_digits=14, decimal_places=4, required=False, allow_null=True
     )
+    moulding_charges = serializers.DecimalField(
+        max_digits=14, decimal_places=4, required=False, allow_null=True
+    )
+    labour_charges = serializers.DecimalField(
+        max_digits=14, decimal_places=4, required=False, allow_null=True
+    )
+    packaging_cost = serializers.DecimalField(
+        max_digits=14, decimal_places=4, required=False, allow_null=True
+    )
+    materials = serializers.SerializerMethodField()
 
     def get_brand_name(self, obj):
         brand = getattr(obj, "brand", None)
@@ -142,6 +153,13 @@ class ProductDropdownOptionSerializer(serializers.Serializer):
         if value is None:
             return "0.0000"
         return str(value)
+
+    def get_materials(self, obj):
+        materials = getattr(obj, "materials", None)
+        if materials is None:
+            return []
+        rows = materials.all() if hasattr(materials, "all") else materials
+        return ProductMaterialSerializer(rows, many=True).data
 
 
 def validate_account_mapping(
@@ -1658,9 +1676,9 @@ class ProductionSerializer(serializers.ModelSerializer):
         return value
 
     def validate_product_id(self, value):
-        tenant_id = self.context["request"].user.tenant_id
+        tenant_ids = get_shared_tenant_ids(self.context["request"])
         product = Product.objects.filter(
-            id=value, tenant_id=tenant_id, deleted_at__isnull=True
+            id=value, tenant_id__in=tenant_ids, deleted_at__isnull=True
         ).first()
         if not product:
             raise serializers.ValidationError("Product not found for this tenant")
@@ -1675,8 +1693,15 @@ class ProductionSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Quantity cannot be 0")
         return value
 
+    def _product_for_id(self, product_id):
+        if not product_id:
+            return None
+        tenant_ids = get_shared_tenant_ids(self.context["request"])
+        return Product.objects.filter(
+            id=product_id, tenant_id__in=tenant_ids, deleted_at__isnull=True
+        ).first()
+
     def validate(self, data):
-        tenant_id = self.context["request"].user.tenant_id
         warehouse_id = data.get("warehouse_id") or (
             self.instance.warehouse_id if self.instance else None
         )
@@ -1685,8 +1710,14 @@ class ProductionSerializer(serializers.ModelSerializer):
         )
         date = data.get("date") or (self.instance.date if self.instance else None)
         exclude_id = self.instance.id if self.instance else None
+        product = self._product_for_id(product_id)
+        tenant_id = (
+            product.tenant_id
+            if product
+            else (self.instance.tenant_id if self.instance else None)
+        )
 
-        if warehouse_id and product_id and date:
+        if warehouse_id and product_id and date and tenant_id:
             duplicate = Production.objects.filter(
                 tenant_id=tenant_id,
                 date=date,
@@ -1705,10 +1736,11 @@ class ProductionSerializer(serializers.ModelSerializer):
         return data
 
     def create(self, validated_data):
-        tenant_id = self.context["request"].user.tenant_id
         warehouse_id = validated_data.pop("warehouse_id")
         product_id = validated_data.pop("product_id")
         quantity = validated_data.pop("quantity")
+        product = self._product_for_id(product_id)
+        tenant_id = product.tenant_id if product else self.context["request"].user.tenant_id
 
         return Production.objects.create(
             tenant_id=tenant_id,
@@ -1727,6 +1759,9 @@ class ProductionSerializer(serializers.ModelSerializer):
             instance.warehouse_id = warehouse_id
         if product_id:
             instance.product_id = product_id
+            product = self._product_for_id(product_id)
+            if product:
+                instance.tenant_id = product.tenant_id
         if quantity is not None:
             instance.quantity = quantity
 
