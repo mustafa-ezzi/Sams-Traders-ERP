@@ -401,7 +401,18 @@ const PartyCrudPage = ({
       resetForm();
       await loadRecords();
     } catch (submitError) {
-      const message = submitError?.response?.data?.message || "Save failed";
+      const responseData = submitError?.response?.data;
+      const fieldMessage =
+        responseData && typeof responseData === "object"
+          ? Object.values(responseData)
+              .flat()
+              .find((value) => typeof value === "string")
+          : "";
+      const message =
+        responseData?.detail ||
+        responseData?.message ||
+        fieldMessage ||
+        "Save failed";
       setError(message);
       toast.error(message);
     }

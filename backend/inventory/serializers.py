@@ -10,7 +10,11 @@ from accounts.dimensions import (
 )
 from accounts.access_control import user_can_access_party
 from common.tenancy import get_shared_tenant_ids, shared_master_exists
-from inventory.party_accounts import assign_default_party_account
+from inventory.party_accounts import (
+    CUSTOMER_RECEIVABLE_CODE,
+    SUPPLIER_PAYABLE_CODE,
+    assign_default_party_account,
+)
 from accounts.journal import sync_party_opening_balance_journal
 from .models import (
     Brand,
@@ -1228,12 +1232,19 @@ class PartySerializer(serializers.ModelSerializer):
             if model is Customer
             else Account.AccountType.PAYABLE
         )
+        account = attrs.get("account")
+        # A/c Payables (2130) is a parent in this chart, and existing suppliers
+        # plus journals already post to it. Keep that control account usable.
+        control_code = (
+            CUSTOMER_RECEIVABLE_CODE if model is Customer else SUPPLIER_PAYABLE_CODE
+        )
         validate_account_mapping(
-            attrs.get("account"),
+            account,
             tenant_id,
             "account",
             [Account.AccountGroup.ASSET if model is Customer else Account.AccountGroup.LIABILITY],
             allowed_types=[allowed_type],
+            require_postable=not (account and account.code == control_code),
         )
         return attrs
 
