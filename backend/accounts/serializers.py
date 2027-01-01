@@ -1053,8 +1053,8 @@ class ExpenseSerializer(serializers.ModelSerializer):
 
     def _validate_expense_account(self, expense_account_id, tenant_id, index):
         """
-        Expense COA is shared across dimensions. The selected account may live on
-        any allowed dimension; it does not need a copy in the line's tenant.
+        Keep the expense on the line's own company chart. A matching account
+        code from another dimension is mapped into this line's dimension.
         """
         line_no = index + 1
         allowed_dimensions = self._allowed_dimension_codes()
@@ -1131,7 +1131,25 @@ class ExpenseSerializer(serializers.ModelSerializer):
                     }
                 }
             )
-        return account
+
+        from accounts.journal import _account_for_dimension
+
+        mapped = _account_for_dimension(account, tenant_id)
+        if mapped.tenant_id != tenant_id or mapped.account_group != Account.AccountGroup.EXPENSE:
+            raise serializers.ValidationError(
+                {
+                    "lines": {
+                        index: {
+                            "expense_account_id": (
+                                f"Line {line_no}: expense account "
+                                f"'{account.code} — {account.name}' must belong to "
+                                f"dimension '{tenant_id}'."
+                            )
+                        }
+                    }
+                }
+            )
+        return mapped
 
     def _validate_lines(self, lines_data):
         allowed_dimensions = self._allowed_dimension_codes()

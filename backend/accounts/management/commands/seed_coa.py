@@ -157,6 +157,16 @@ class Command(BaseCommand):
             "sort_order": 14,
         },
         {
+            "code": "1160",
+            "name": "Due from Other Companies",
+            "parent": "1100",
+            "level": 3,
+            "group": "ASSET",
+            "nature": "DEBIT",
+            "postable": True,
+            "sort_order": 14,
+        },
+        {
             "code": "1200",
             "name": "Fixed Asset",
             "parent": "1000",
@@ -226,6 +236,16 @@ class Command(BaseCommand):
             "nature": "CREDIT",
             "postable": True,
             "sort_order": 21,
+        },
+        {
+            "code": "2150",
+            "name": "Due to Other Companies",
+            "parent": "2100",
+            "level": 3,
+            "group": "LIABILITY",
+            "nature": "CREDIT",
+            "postable": True,
+            "sort_order": 22,
         },
         {
             "code": "3100",

@@ -503,27 +503,32 @@ class CategorySerializer(SharedUniqueNameSerializer):
         extra_kwargs = {"name": {"validators": []}}
 
     def validate(self, attrs):
-        tenant_ids = get_request_user_dimension_codes(self.context["request"])
-        validate_shared_account_mapping(
-            attrs.get("inventory_account"),
-            tenant_ids,
-            "inventory_account",
-            [Account.AccountGroup.ASSET],
-            [Account.AccountType.INVENTORY],
-            require_postable=False,
+        request = self.context["request"]
+        tenant_id = (
+            getattr(self.instance, "tenant_id", None)
+            or getattr(request, "tenant_id", None)
+            or request.user.tenant_id
         )
-        validate_shared_account_mapping(
-            attrs.get("cogs_account"),
-            tenant_ids,
-            "cogs_account",
-            [Account.AccountGroup.COGS],
+        account_fields = (
+            ("inventory_account", [Account.AccountGroup.ASSET], [Account.AccountType.INVENTORY], False),
+            ("cogs_account", [Account.AccountGroup.COGS], None, True),
+            ("revenue_account", [Account.AccountGroup.REVENUE], None, True),
         )
-        validate_shared_account_mapping(
-            attrs.get("revenue_account"),
-            tenant_ids,
-            "revenue_account",
-            [Account.AccountGroup.REVENUE],
-        )
+        for field_name, groups, types, require_postable in account_fields:
+            account = attrs.get(field_name)
+            if account is None and self.instance is not None and field_name not in attrs:
+                account = getattr(self.instance, field_name, None)
+            if account is None:
+                continue
+            attrs[field_name] = resolve_account_for_product_tenant(account, tenant_id, field_name)
+            validate_account_mapping(
+                attrs[field_name],
+                tenant_id,
+                field_name,
+                groups,
+                types,
+                require_postable=require_postable,
+            )
         return attrs
 
 

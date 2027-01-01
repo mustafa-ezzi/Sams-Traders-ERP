@@ -84,6 +84,216 @@ def _account_for_dimension_optional(account, tenant_id):
     return _matching_account_in_dimension(account, tenant_id) or account
 
 
+DUE_FROM_CODE = "1160"
+DUE_TO_CODE = "2150"
+
+
+def _ensure_named_account(tenant_id, code, name, parent_code, group, nature):
+    existing = Account.objects.filter(
+        tenant_id=tenant_id,
+        code=code,
+        deleted_at__isnull=True,
+    ).first()
+    if existing:
+        return existing
+
+    parent = Account.objects.filter(
+        tenant_id=tenant_id,
+        code=parent_code,
+        deleted_at__isnull=True,
+    ).first()
+    if parent is None:
+        raise ValidationError(
+            {
+                "account": (
+                    f"Cannot create {code} - {name} in {tenant_id} because "
+                    f"parent account {parent_code} is missing."
+                )
+            }
+        )
+
+    return Account.objects.create(
+        tenant_id=tenant_id,
+        code=code,
+        name=name,
+        parent=parent,
+        account_group=group,
+        account_type=Account.AccountType.GENERAL,
+        account_nature=nature,
+        level=(parent.level or 1) + 1,
+        is_postable=True,
+        is_active=True,
+        sort_order=parent.sort_order + 1,
+    )
+
+
+def _due_from_account(tenant_id):
+    return _ensure_named_account(
+        tenant_id,
+        DUE_FROM_CODE,
+        "Due from Other Companies",
+        "1100",
+        Account.AccountGroup.ASSET,
+        Account.AccountNature.DEBIT,
+    )
+
+
+def _due_to_account(tenant_id):
+    return _ensure_named_account(
+        tenant_id,
+        DUE_TO_CODE,
+        "Due to Other Companies",
+        "2100",
+        Account.AccountGroup.LIABILITY,
+        Account.AccountNature.CREDIT,
+    )
+
+
+def _append_receipt_settlement(
+    lines,
+    *,
+    bank_account,
+    counter_account,
+    counter_tenant_id,
+    amount,
+    counter_description,
+    people_type="",
+    people_name="",
+):
+    amount = quantize_money(amount)
+    bank_tenant_id = bank_account.tenant_id
+    if bank_tenant_id == counter_tenant_id:
+        lines.extend(
+            [
+                {
+                    "account": bank_account,
+                    "tenant_id": bank_tenant_id,
+                    "debit": amount,
+                    "credit": Decimal("0.00"),
+                    "line_description": "Bank Receipt",
+                },
+                {
+                    "account": counter_account,
+                    "tenant_id": counter_tenant_id,
+                    "debit": Decimal("0.00"),
+                    "credit": amount,
+                    "line_description": counter_description,
+                    "people_type": people_type,
+                    "people_name": people_name,
+                },
+            ]
+        )
+        return
+
+    lines.extend(
+        [
+            {
+                "account": bank_account,
+                "tenant_id": bank_tenant_id,
+                "debit": amount,
+                "credit": Decimal("0.00"),
+                "line_description": "Bank Receipt",
+            },
+            {
+                "account": _due_to_account(bank_tenant_id),
+                "tenant_id": bank_tenant_id,
+                "debit": Decimal("0.00"),
+                "credit": amount,
+                "line_description": f"Due to {counter_tenant_id}",
+            },
+            {
+                "account": _due_from_account(counter_tenant_id),
+                "tenant_id": counter_tenant_id,
+                "debit": amount,
+                "credit": Decimal("0.00"),
+                "line_description": f"Due from {bank_tenant_id}",
+            },
+            {
+                "account": counter_account,
+                "tenant_id": counter_tenant_id,
+                "debit": Decimal("0.00"),
+                "credit": amount,
+                "line_description": counter_description,
+                "people_type": people_type,
+                "people_name": people_name,
+            },
+        ]
+    )
+
+
+def _append_payment_settlement(
+    lines,
+    *,
+    bank_account,
+    counter_account,
+    counter_tenant_id,
+    amount,
+    counter_description,
+    people_type="",
+    people_name="",
+    bank_description="Bank Payment",
+):
+    amount = quantize_money(amount)
+    bank_tenant_id = bank_account.tenant_id
+    if bank_tenant_id == counter_tenant_id:
+        lines.extend(
+            [
+                {
+                    "account": counter_account,
+                    "tenant_id": counter_tenant_id,
+                    "debit": amount,
+                    "credit": Decimal("0.00"),
+                    "line_description": counter_description,
+                    "people_type": people_type,
+                    "people_name": people_name,
+                },
+                {
+                    "account": bank_account,
+                    "tenant_id": bank_tenant_id,
+                    "debit": Decimal("0.00"),
+                    "credit": amount,
+                    "line_description": bank_description,
+                },
+            ]
+        )
+        return
+
+    lines.extend(
+        [
+            {
+                "account": counter_account,
+                "tenant_id": counter_tenant_id,
+                "debit": amount,
+                "credit": Decimal("0.00"),
+                "line_description": counter_description,
+                "people_type": people_type,
+                "people_name": people_name,
+            },
+            {
+                "account": _due_to_account(counter_tenant_id),
+                "tenant_id": counter_tenant_id,
+                "debit": Decimal("0.00"),
+                "credit": amount,
+                "line_description": f"Due to {bank_tenant_id}",
+            },
+            {
+                "account": _due_from_account(bank_tenant_id),
+                "tenant_id": bank_tenant_id,
+                "debit": amount,
+                "credit": Decimal("0.00"),
+                "line_description": f"Due from {counter_tenant_id}",
+            },
+            {
+                "account": bank_account,
+                "tenant_id": bank_tenant_id,
+                "debit": Decimal("0.00"),
+                "credit": amount,
+                "line_description": bank_description,
+            },
+        ]
+    )
+
+
 def _resolve_product_account(product, field_name, error_label):
     account = getattr(product, field_name, None)
     if account:
@@ -210,6 +420,35 @@ def _upsert_journal_entry(
             }
         )
 
+    tenant_totals = {}
+    for line in lines:
+        account = line["account"]
+        line_tenant_id = line.get("tenant_id") or account.tenant_id or tenant_id
+        if account.tenant_id != line_tenant_id:
+            raise ValidationError(
+                {
+                    "journal": (
+                        f"Journal entry {reference} posts {account.code} - {account.name} "
+                        f"from {account.tenant_id} into {line_tenant_id}."
+                    )
+                }
+            )
+        debit, credit = tenant_totals.get(line_tenant_id, (Decimal("0.00"), Decimal("0.00")))
+        tenant_totals[line_tenant_id] = (
+            debit + quantize_money(line["debit"]),
+            credit + quantize_money(line["credit"]),
+        )
+    for line_tenant_id, (tenant_debit, tenant_credit) in tenant_totals.items():
+        if quantize_money(tenant_debit) != quantize_money(tenant_credit):
+            raise ValidationError(
+                {
+                    "journal": (
+                        f"Journal entry {reference} is unbalanced in {line_tenant_id}. "
+                        f"Debit {quantize_money(tenant_debit)} != credit {quantize_money(tenant_credit)}."
+                    )
+                }
+            )
+
     entry, _created = JournalEntry.objects.update_or_create(
         tenant_id=tenant_id,
         source_type=source_type,
@@ -276,6 +515,7 @@ def _build_purchase_invoice_lines(invoice):
             inventory_account = _resolve_product_account(line.product, "inventory_account", "inventory_account")
             line_description = line.product.name
             line_tenant_id = line.product.tenant_id
+        inventory_account = _account_for_dimension(inventory_account, line_tenant_id)
         weighted_lines.append(
             {
                 "account": inventory_account,
@@ -346,7 +586,10 @@ def _build_purchase_return_lines(purchase_return):
         payable_totals[tenant_id] = payable_totals.get(tenant_id, Decimal("0.00")) + quantize_money(
             line.amount
         )
-        inventory_account = _resolve_product_account(line.product, "inventory_account", "inventory_account")
+        inventory_account = _account_for_dimension(
+            _resolve_product_account(line.product, "inventory_account", "inventory_account"),
+            tenant_id,
+        )
         inventory_key = (tenant_id, inventory_account.id)
         bucket = inventory_totals.setdefault(
             inventory_key,
@@ -405,25 +648,15 @@ def _build_purchase_bank_payment_lines(payment):
                 "Supplier",
                 bank_tenant_id,
             )
-            lines.extend(
-                [
-                    {
-                        "account": supplier_account,
-                        "tenant_id": bank_tenant_id,
-                        "debit": payment_line.amount,
-                        "credit": Decimal("0.00"),
-                        "line_description": "Supplier Advance Payment",
-                        "people_type": "Supplier",
-                        "people_name": payment_line.supplier.business_name,
-                    },
-                    {
-                        "account": bank_account,
-                        "tenant_id": bank_tenant_id,
-                        "debit": Decimal("0.00"),
-                        "credit": payment_line.amount,
-                        "line_description": "Bank Payment",
-                    },
-                ]
+            _append_payment_settlement(
+                lines,
+                bank_account=bank_account,
+                counter_account=supplier_account,
+                counter_tenant_id=bank_tenant_id,
+                amount=payment_line.amount,
+                counter_description="Supplier Advance Payment",
+                people_type="Supplier",
+                people_name=payment_line.supplier.business_name,
             )
             continue
 
@@ -437,25 +670,15 @@ def _build_purchase_bank_payment_lines(payment):
                 "Supplier",
                 ap_tenant_id,
             )
-            lines.extend(
-                [
-                    {
-                        "account": supplier_account,
-                        "tenant_id": ap_tenant_id,
-                        "debit": payment_line.amount,
-                        "credit": Decimal("0.00"),
-                        "line_description": "Supplier Opening Payment",
-                        "people_type": "Supplier",
-                        "people_name": payment_line.supplier.business_name,
-                    },
-                    {
-                        "account": bank_account,
-                        "tenant_id": bank_tenant_id,
-                        "debit": Decimal("0.00"),
-                        "credit": payment_line.amount,
-                        "line_description": "Bank Payment",
-                    },
-                ]
+            _append_payment_settlement(
+                lines,
+                bank_account=bank_account,
+                counter_account=supplier_account,
+                counter_tenant_id=ap_tenant_id,
+                amount=payment_line.amount,
+                counter_description="Supplier Opening Payment",
+                people_type="Supplier",
+                people_name=payment_line.supplier.business_name,
             )
             continue
 
@@ -470,16 +693,45 @@ def _build_purchase_bank_payment_lines(payment):
                 "Supplier",
                 tenant_id,
             )
-            lines.append(
-                {
-                    "account": supplier_account,
-                    "tenant_id": tenant_id,
-                    "debit": amount,
-                    "credit": Decimal("0.00"),
-                    "line_description": "Supplier Payment",
-                    "people_type": "Supplier",
-                    "people_name": payment_line.supplier.business_name,
-                }
+            if tenant_id == bank_tenant_id:
+                lines.append(
+                    {
+                        "account": supplier_account,
+                        "tenant_id": tenant_id,
+                        "debit": amount,
+                        "credit": Decimal("0.00"),
+                        "line_description": "Supplier Payment",
+                        "people_type": "Supplier",
+                        "people_name": payment_line.supplier.business_name,
+                    }
+                )
+                continue
+            lines.extend(
+                [
+                    {
+                        "account": supplier_account,
+                        "tenant_id": tenant_id,
+                        "debit": amount,
+                        "credit": Decimal("0.00"),
+                        "line_description": "Supplier Payment",
+                        "people_type": "Supplier",
+                        "people_name": payment_line.supplier.business_name,
+                    },
+                    {
+                        "account": _due_to_account(tenant_id),
+                        "tenant_id": tenant_id,
+                        "debit": Decimal("0.00"),
+                        "credit": amount,
+                        "line_description": f"Due to {bank_tenant_id}",
+                    },
+                    {
+                        "account": _due_from_account(bank_tenant_id),
+                        "tenant_id": bank_tenant_id,
+                        "debit": amount,
+                        "credit": Decimal("0.00"),
+                        "line_description": f"Due from {tenant_id}",
+                    },
+                ]
             )
         lines.append(
             {
@@ -507,9 +759,18 @@ def _build_sales_invoice_lines(invoice):
         "product__category__revenue_account",
     )
     for line in invoice_lines:
-        revenue_account = _resolve_product_account(line.product, "revenue_account", "revenue_account")
-        cogs_account = _resolve_product_account(line.product, "cogs_account", "cogs_account")
-        inventory_account = _resolve_product_account(line.product, "inventory_account", "inventory_account")
+        revenue_account = _account_for_dimension(
+            _resolve_product_account(line.product, "revenue_account", "revenue_account"),
+            line.product.tenant_id,
+        )
+        cogs_account = _account_for_dimension(
+            _resolve_product_account(line.product, "cogs_account", "cogs_account"),
+            line.product.tenant_id,
+        )
+        inventory_account = _account_for_dimension(
+            _resolve_product_account(line.product, "inventory_account", "inventory_account"),
+            line.product.tenant_id,
+        )
         revenue_weighted.append(
             {
                 "account": revenue_account,
@@ -610,9 +871,18 @@ def _build_sales_return_lines(sales_return):
     )
     for line in return_lines:
         tenant_id = line.product.tenant_id
-        revenue_account = _resolve_product_account(line.product, "revenue_account", "revenue_account")
-        cogs_account = _resolve_product_account(line.product, "cogs_account", "cogs_account")
-        inventory_account = _resolve_product_account(line.product, "inventory_account", "inventory_account")
+        revenue_account = _account_for_dimension(
+            _resolve_product_account(line.product, "revenue_account", "revenue_account"),
+            tenant_id,
+        )
+        cogs_account = _account_for_dimension(
+            _resolve_product_account(line.product, "cogs_account", "cogs_account"),
+            tenant_id,
+        )
+        inventory_account = _account_for_dimension(
+            _resolve_product_account(line.product, "inventory_account", "inventory_account"),
+            tenant_id,
+        )
         receivable_totals[tenant_id] = receivable_totals.get(tenant_id, Decimal("0.00")) + quantize_money(
             line.amount
         )
@@ -706,25 +976,15 @@ def _build_sales_bank_receipt_lines(receipt):
                 "Customer",
                 line_tenant_id,
             )
-            lines.extend(
-                [
-                    {
-                        "account": bank_account,
-                        "tenant_id": bank_tenant_id,
-                        "debit": receipt_line.amount,
-                        "credit": Decimal("0.00"),
-                        "line_description": "Bank Receipt",
-                    },
-                    {
-                        "account": customer_account,
-                        "tenant_id": line_tenant_id,
-                        "debit": Decimal("0.00"),
-                        "credit": receipt_line.amount,
-                        "line_description": "Customer Advance Receipt",
-                        "people_type": "Customer",
-                        "people_name": receipt_line.customer.business_name,
-                    },
-                ]
+            _append_receipt_settlement(
+                lines,
+                bank_account=bank_account,
+                counter_account=customer_account,
+                counter_tenant_id=line_tenant_id,
+                amount=receipt_line.amount,
+                counter_description="Customer Advance Receipt",
+                people_type="Customer",
+                people_name=receipt_line.customer.business_name,
             )
             continue
 
@@ -738,25 +998,15 @@ def _build_sales_bank_receipt_lines(receipt):
                 "Customer",
                 ar_tenant_id,
             )
-            lines.extend(
-                [
-                    {
-                        "account": bank_account,
-                        "tenant_id": bank_tenant_id,
-                        "debit": receipt_line.amount,
-                        "credit": Decimal("0.00"),
-                        "line_description": "Bank Receipt",
-                    },
-                    {
-                        "account": customer_account,
-                        "tenant_id": ar_tenant_id,
-                        "debit": Decimal("0.00"),
-                        "credit": receipt_line.amount,
-                        "line_description": "Customer Opening Receipt",
-                        "people_type": "Customer",
-                        "people_name": receipt_line.customer.business_name,
-                    },
-                ]
+            _append_receipt_settlement(
+                lines,
+                bank_account=bank_account,
+                counter_account=customer_account,
+                counter_tenant_id=ar_tenant_id,
+                amount=receipt_line.amount,
+                counter_description="Customer Opening Receipt",
+                people_type="Customer",
+                people_name=receipt_line.customer.business_name,
             )
             continue
 
@@ -766,25 +1016,15 @@ def _build_sales_bank_receipt_lines(receipt):
             "Customer",
             line_tenant_id,
         )
-        lines.extend(
-            [
-                {
-                    "account": bank_account,
-                    "tenant_id": bank_tenant_id,
-                    "debit": receipt_line.amount,
-                    "credit": Decimal("0.00"),
-                    "line_description": "Bank Receipt",
-                },
-                {
-                    "account": customer_account,
-                    "tenant_id": line_tenant_id,
-                    "debit": Decimal("0.00"),
-                    "credit": receipt_line.amount,
-                    "line_description": "Customer Receipt",
-                    "people_type": "Customer",
-                    "people_name": receipt_line.customer.business_name,
-                },
-            ]
+        _append_receipt_settlement(
+            lines,
+            bank_account=bank_account,
+            counter_account=customer_account,
+            counter_tenant_id=line_tenant_id,
+            amount=receipt_line.amount,
+            counter_description="Customer Receipt",
+            people_type="Customer",
+            people_name=receipt_line.customer.business_name,
         )
     return lines
 
@@ -849,7 +1089,7 @@ def _build_expense_lines(expense):
         bank_account = expense_line.bank_account
         bank_tenant_id = bank_account.tenant_id
         line_tenant_id = expense_line.tenant_id or bank_tenant_id
-        expense_account = _account_for_dimension_optional(
+        expense_account = _account_for_dimension(
             expense_line.expense_account,
             line_tenant_id,
         )
@@ -859,23 +1099,14 @@ def _build_expense_lines(expense):
         payment_label = (
             f"Expense Payment - {description}" if description else "Expense Payment"
         )
-        lines.extend(
-            [
-                {
-                    "account": expense_account,
-                    "tenant_id": line_tenant_id,
-                    "debit": amount,
-                    "credit": Decimal("0.00"),
-                    "line_description": expense_label,
-                },
-                {
-                    "account": bank_account,
-                    "tenant_id": bank_tenant_id,
-                    "debit": Decimal("0.00"),
-                    "credit": amount,
-                    "line_description": payment_label,
-                },
-            ]
+        _append_payment_settlement(
+            lines,
+            bank_account=bank_account,
+            counter_account=expense_account,
+            counter_tenant_id=line_tenant_id,
+            amount=amount,
+            counter_description=expense_label,
+            bank_description=payment_label,
         )
     return lines
 

@@ -10,7 +10,6 @@ import { formatDecimal } from "../../../utils/format";
 import {
   flattenAccountTree,
   formatAccountLabel,
-  mergeAccountsById,
   uniqueAccountsByCode,
 } from "../../../utils/accounts";
 import { useToast } from "../../../context/ToastContext";
@@ -58,12 +57,13 @@ const filterBankAccounts = (flatAccounts, dimensionCode = "") =>
       (!dimensionCode || !account.tenant_id || account.tenant_id === dimensionCode),
   );
 
-const filterExpenseAccounts = (flatAccounts) =>
+const filterExpenseAccounts = (flatAccounts, dimensionCode = "") =>
   flatAccounts.filter(
     (account) =>
       account.is_postable &&
       account.is_active &&
-      account.account_group === "EXPENSE",
+      account.account_group === "EXPENSE" &&
+      (!dimensionCode || !account.tenant_id || account.tenant_id === dimensionCode),
   );
 
 const formatLineErrorSummary = (lineError = {}) =>
@@ -138,18 +138,14 @@ const CreateUpdateExpense = () => {
         flatByDimension.find((item) => item.code === dimensionCode)?.flat ||
         flatByDimension[0]?.flat ||
         [];
-      const allFlat = mergeAccountsById(flatByDimension.map((item) => item.flat));
-
       setLines((current) =>
         current.map((line, i) =>
           i === index
             ? {
                 ...line,
                 bankAccounts: filterBankAccounts(selectedFlat, dimensionCode),
-                // Show expense heads from every dimension; prefer the selected
-                // dimension's copy of each account code when it exists.
                 expenseAccounts: uniqueAccountsByCode(
-                  filterExpenseAccounts(allFlat),
+                  filterExpenseAccounts(selectedFlat, dimensionCode),
                   dimensionCode,
                 ),
               }
@@ -431,12 +427,9 @@ const CreateUpdateExpense = () => {
                       ?.flat ||
                     flatByDimension[0]?.flat ||
                     [];
-                  const allFlat = mergeAccountsById(
-                    flatByDimension.map((item) => item.flat),
-                  );
                   bankAccounts = filterBankAccounts(selectedFlat, nextTenant);
                   expenseAccounts = uniqueAccountsByCode(
-                    filterExpenseAccounts(allFlat),
+                    filterExpenseAccounts(selectedFlat, nextTenant),
                     nextTenant,
                   );
                 } catch {
