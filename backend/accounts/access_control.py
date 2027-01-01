@@ -30,9 +30,18 @@ def is_tenant_staff_user(user):
     return bool(getattr(user, "parent_user_id", None))
 
 
+def is_partner_user(user):
+    return "partner" in str(getattr(user, "tenant_role", "") or "").strip().lower()
+
+
+def user_can_see_all_parties(user):
+    """Org admins and partner staff can see every customer and supplier."""
+    return (not is_tenant_staff_user(user)) or is_partner_user(user)
+
+
 def filter_parties_for_user(queryset, user):
-    """Staff only see customers/suppliers they created. Org admins see all."""
-    if not is_tenant_staff_user(user):
+    """Salesman staff only see parties they created. Admins and partners see all."""
+    if user_can_see_all_parties(user):
         return queryset
     return queryset.filter(created_by_id=user.id)
 
@@ -40,7 +49,7 @@ def filter_parties_for_user(queryset, user):
 def user_can_access_party(user, party):
     if not party:
         return False
-    if not is_tenant_staff_user(user):
+    if user_can_see_all_parties(user):
         return True
     return str(getattr(party, "created_by_id", "") or "") == str(user.id)
 

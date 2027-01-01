@@ -1,14 +1,11 @@
 from django.contrib.auth import get_user_model
 from django.db.models import Q
 
+from accounts.access_control import is_partner_user
 from accounts.dimensions import get_user_active_dimension_codes
 from common.models import Notification
 
 User = get_user_model()
-
-
-def is_partner_user(user):
-    return "partner" in str(getattr(user, "tenant_role", "") or "").strip().lower()
 
 
 def is_salesman_staff_user(user):

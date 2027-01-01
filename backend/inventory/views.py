@@ -17,6 +17,7 @@ from accounts.journal import delete_journal_entry
 from accounts.access_control import (
     filter_parties_for_user,
     filter_queryset_by_allowed_salesmen,
+    user_can_see_all_parties,
 )
 from accounts.audit_mixin import AuditedModelMixin
 from accounts.models import Dimension, JournalEntry
@@ -1550,7 +1551,7 @@ class PartyOpeningBalanceViewSet(AuditedModelMixin, SharedMasterViewSet):
             queryset = queryset.filter(tenant_id=dimension_code)
 
         user = self.request.user
-        if getattr(user, "parent_user_id", None):
+        if not user_can_see_all_parties(user):
             queryset = queryset.filter(
                 Q(customer__created_by_id=user.id) | Q(supplier__created_by_id=user.id)
             )

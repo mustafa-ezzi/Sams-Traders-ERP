@@ -1034,6 +1034,14 @@ class PartyCreatorVisibilityTests(TestCase):
             parent_user=self.admin,
             ui_permissions=["customers", "suppliers"],
         )
+        self.partner = User.objects.create_user(
+            username="party-partner",
+            password="secret",
+            tenant_id=self.tenant_id,
+            parent_user=self.admin,
+            tenant_role="Partner",
+            ui_permissions=["customers", "suppliers"],
+        )
         dimension, _ = Dimension.objects.update_or_create(
             code=self.tenant_id,
             defaults={"name": "Sams Traders", "is_active": True},
@@ -1041,6 +1049,7 @@ class PartyCreatorVisibilityTests(TestCase):
         self.admin.allowed_dimensions.add(dimension)
         self.staff.allowed_dimensions.add(dimension)
         self.other_staff.allowed_dimensions.add(dimension)
+        self.partner.allowed_dimensions.add(dimension)
         self.factory = APIRequestFactory()
         assets = Account.objects.create(
             tenant_id=self.tenant_id,
@@ -1149,6 +1158,66 @@ class PartyCreatorVisibilityTests(TestCase):
             supplier_ids,
             {str(self.admin_supplier.id), str(self.staff_supplier.id)},
         )
+
+    def test_partner_sees_every_customer_and_supplier(self):
+        customer_ids = self._list_ids(
+            CustomerViewSet, self.partner, "/inventory/customers/"
+        )
+        supplier_ids = self._list_ids(
+            SupplierViewSet, self.partner, "/inventory/suppliers/"
+        )
+        self.assertEqual(
+            customer_ids,
+            {str(self.admin_customer.id), str(self.staff_customer.id)},
+        )
+        self.assertEqual(
+            supplier_ids,
+            {str(self.admin_supplier.id), str(self.staff_supplier.id)},
+        )
+
+        customer_option_ids = self._option_ids(
+            CustomerViewSet, self.partner, "/inventory/customers/options/"
+        )
+        supplier_option_ids = self._option_ids(
+            SupplierViewSet, self.partner, "/inventory/suppliers/options/"
+        )
+        self.assertEqual(
+            customer_option_ids,
+            {str(self.admin_customer.id), str(self.staff_customer.id)},
+        )
+        self.assertEqual(
+            supplier_option_ids,
+            {str(self.admin_supplier.id), str(self.staff_supplier.id)},
+        )
+
+    def test_partner_can_open_a_customer_created_by_someone_else(self):
+        request = self.factory.get(
+            f"/inventory/customers/{self.admin_customer.id}/"
+        )
+        force_authenticate(request, user=self.partner)
+        request.tenant_id = self.tenant_id
+        request.tenant_ids = [self.tenant_id]
+        response = CustomerViewSet.as_view({"get": "retrieve"})(
+            request, pk=str(self.admin_customer.id)
+        )
+        self.assertEqual(response.status_code, 200)
+
+        staff_request = self.factory.get(
+            f"/inventory/customers/{self.admin_customer.id}/"
+        )
+        force_authenticate(staff_request, user=self.staff)
+        staff_request.tenant_id = self.tenant_id
+        staff_request.tenant_ids = [self.tenant_id]
+        staff_response = CustomerViewSet.as_view({"get": "retrieve"})(
+            staff_request, pk=str(self.admin_customer.id)
+        )
+        self.assertEqual(staff_response.status_code, 404)
+
+    def test_partner_still_has_limited_module_rights(self):
+        self.assertTrue(self.partner.parent_user_id)
+        self.assertEqual(self.partner.ui_permissions, ["customers", "suppliers"])
+        self.assertNotIn("accounts", self.partner.ui_permissions)
+        self.assertNotIn("journal_vouchers", self.partner.ui_permissions)
 
     def test_other_staff_cannot_see_someone_elses_parties(self):
         customer_ids = self._list_ids(

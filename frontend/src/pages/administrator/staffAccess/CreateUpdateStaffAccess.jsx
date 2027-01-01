@@ -11,6 +11,11 @@ import {
   getModuleAccessMode,
   setModuleAccessMode,
 } from "../../../constants/tenantUiPermissions";
+import {
+  isPartnerRole,
+  normalizeStaffRoleValue,
+  staffRoleOptions,
+} from "../../../constants/staffRoles";
 
 const emptyForm = {
   username: "",
@@ -74,7 +79,7 @@ const CreateUpdateStaffAccess = () => {
             username: row.username || "",
             email: row.email || "",
             password: "",
-            tenant_role: row.tenant_role || "",
+            tenant_role: normalizeStaffRoleValue(row.tenant_role),
             ui_permissions: Array.isArray(row.ui_permissions)
               ? [...row.ui_permissions]
               : [],
@@ -218,15 +223,30 @@ const CreateUpdateStaffAccess = () => {
                   setForm((p) => ({ ...p, email: e.target.value }))
                 }
               />
-              <FormInput
-                label="User role"
-                required
-                placeholder="e.g. Salesman"
-                value={form.tenant_role}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, tenant_role: e.target.value }))
-                }
-              />
+              <div>
+                <FormInput
+                  as="select"
+                  label="User role"
+                  required
+                  value={form.tenant_role}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, tenant_role: e.target.value }))
+                  }
+                >
+                  <option value="">Select role</option>
+                  {staffRoleOptions(form.tenant_role).map((role) => (
+                    <option key={role.value} value={role.value}>
+                      {role.label}
+                    </option>
+                  ))}
+                </FormInput>
+                {isPartnerRole(form.tenant_role) ? (
+                  <p className="mt-1 text-xs text-slate-500">
+                    Partner can see all customers and suppliers. Other rights
+                    stay limited to the modules selected below.
+                  </p>
+                ) : null}
+              </div>
               <FormInput
                 label={isEdit ? "New password (optional)" : "Password"}
                 required={!isEdit}
