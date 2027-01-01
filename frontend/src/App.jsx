@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout";
+import InstallPrompt from "./components/InstallPrompt";
 import { useAuth } from "./context/AuthContext";
 import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
@@ -116,6 +117,7 @@ const AdminProtected = ({ children }) => {
 
 const App = () => (
   <BrowserRouter>
+    <InstallPrompt />
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/admin/login" element={<AdminLoginPage />} />

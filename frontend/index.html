@@ -22,6 +22,21 @@
     <meta name="apple-mobile-web-app-title" content="CoreLedger" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <script>
+      window.__clInstallPrompt = null;
+      window.addEventListener("beforeinstallprompt", function (event) {
+        event.preventDefault();
+        window.__clInstallPrompt = event;
+        window.dispatchEvent(new Event("cl-installprompt"));
+      });
+      window.addEventListener("appinstalled", function () {
+        window.__clInstallPrompt = null;
+        try {
+          localStorage.setItem("cl-app-installed", "1");
+        } catch (e) {}
+        window.dispatchEvent(new Event("cl-appinstalled"));
+      });
+    </script>
+    <script>
       (function () {
         try {
           if (localStorage.getItem("coreledger-theme") === "dark") {
